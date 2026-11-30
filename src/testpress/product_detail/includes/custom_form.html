@@ -1,0 +1,103 @@
+{# Product custom form (Product Purchase Custom Form): what the institute asks before payment.
+   - Only tick boxes (T&C, photo consent): shown right next to Buy now, in the purchase card and in the mobile bar.
+     Buy now stays off until they're ticked (Metier: Pay Now locked until ticked). No window.
+   - Any other question: Buy now opens "Buy <product>". The questions scroll; the tick boxes and
+     Continue stay fixed at the bottom. Errors show only under the question; Continue scrolls to the first one.
+     Phones: the window fills the screen.
+   State lives in Alpine.store('customForm') so the purchase card, the mobile bar and the window share it. #}
+{% from "../../../ui-system/components/modal.html" import modal %}
+{% from "../../../ui-system/components/checkbox.html" import checkbox %}
+{% from "../../../ui-system/components/radio.html" import radio %}
+{% from "../../../ui-system/components/input.html" import input %}
+{% from "../../../ui-system/components/button.html" import button %}
+
+{% from "./custom_form_macros.html" import consent_boxes %}
+
+{% set pay_footer %}
+  <div class="space-y-4">
+    {# Consent: always in view #}
+    {{ consent_boxes("modal") }}
+    {{ button(text="Continue to payment", size="lg", full_width=true, extra_attrs='@click="$store.customForm.next()" :disabled="!$store.customForm.consentDone"') }}
+  </div>
+{% endset %}
+
+{% call modal(id="before-you-pay", title="Buy UPSC Essential + Mentorship", size="md", footer=pay_footer, mobile_fullscreen=true) %}
+  <div>
+    {# Short questions (only on products whose form has them) #}
+    <template x-if="$store.customForm.mode === 'questions'">
+      <div class="space-y-6">
+        <div data-cf-field="language">
+          <p class="mb-2 text-sm font-medium text-gray-800 dark:text-neutral-200">Preferred language for mentor calls <span class="text-red-500">*</span></p>
+          <div class="flex flex-wrap gap-x-6 gap-y-2">
+            {{ radio(name="cf_language", id="cf-lang-en", value="English", label="English", x_model="$store.customForm.answers.language") }}
+            {{ radio(name="cf_language", id="cf-lang-hi", value="Hindi", label="Hindi", x_model="$store.customForm.answers.language") }}
+          </div>
+          <p x-show="$store.customForm.errors.language" class="mt-1.5 text-xs text-red-600 dark:text-red-500" x-text="$store.customForm.errors.language"></p>
+        </div>
+
+        <div data-cf-field="phone">
+          {{ input(name="cf_phone", label="Phone number for mentor calls", required=true, type="tel", placeholder="10-digit mobile number", help_text="Your mentor calls you on this number.", x_model="$store.customForm.answers.phone", x_error="$store.customForm.errors.phone") }}
+        </div>
+
+        <div data-cf-field="roll">
+          {{ input(name="cf_roll", label="Roll number from your last UPSC attempt", placeholder="For example, 08123456", help_text="8 digits, printed on your admit card.", x_model="$store.customForm.answers.roll", x_error="$store.customForm.errors.roll") }}
+        </div>
+      </div>
+    </template>
+  </div>
+{% endcall %}
+
+<script>
+  document.addEventListener("alpine:init", () => {
+    const fresh = () => ({ language: "", phone: "", roll: "" });
+    Alpine.store("customForm", {
+      mode: "none", // none | consent | questions
+      askPhoto: false, // the photo consent box (Regular Batch in Metier's case)
+      consent: { tc: false, photo: false },
+      answers: fresh(),
+      errors: {},
+      get consentDone() { return this.consent.tc && (!this.askPhoto || this.consent.photo); },
+      get errorCount() { return Object.values(this.errors).filter(Boolean).length; },
+
+      init() {
+        const form = new URLSearchParams(location.search).get("form") || "none";
+        // tc: T&C only · consent: T&C + photo · questions: short questions + T&C · errors: questions after Continue
+        this.mode = { tc: "consent", consent: "consent", questions: "questions", errors: "questions" }[form] || "none";
+        this.askPhoto = form === "consent";
+        if (form === "errors") {
+          this.answers = Object.assign(fresh(), { phone: "98765", roll: "12345" });
+          this.consent.tc = true;
+        }
+        if (this.mode === "questions") setTimeout(() => { this.open(); if (form === "errors") this.next(); }, 400);
+      },
+      open() { window.dispatchEvent(new CustomEvent("open-modal-before-you-pay")); },
+
+      // Buy now (purchase card or mobile bar)
+      buy() { this.mode === "questions" ? this.open() : this.pay(); },
+      validate() {
+        const a = this.answers;
+        this.errors = {
+          language: a.language ? "" : "Choose a language.",
+          phone: /^\d{10}$/.test(a.phone) ? "" : (a.phone ? "Enter a 10-digit mobile number." : "Add a phone number."),
+          roll: !a.roll || /^\d{8}$/.test(a.roll) ? "" : "Enter the 8-digit roll number from your admit card.",
+        };
+        return !this.errorCount;
+      },
+      next() {
+        if (this.mode === "questions" && !this.validate()) {
+          setTimeout(() => {
+            const key = Object.keys(this.errors).find((k) => this.errors[k]);
+            const el = document.querySelector('[data-cf-field="' + key + '"]');
+            if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+          }, 50);
+          return;
+        }
+        window.dispatchEvent(new CustomEvent("close-modal-before-you-pay"));
+        this.pay();
+      },
+      pay() {
+        window.dispatchEvent(new CustomEvent("toast", { detail: { title: "Going to payment", description: this.mode === "none" ? "" : "Your answers are saved with this order.", variant: "success" } }));
+      },
+    });
+  });
+</script>

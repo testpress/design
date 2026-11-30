@@ -9,6 +9,8 @@ tags: testpress
 {% from "../../ui-system/components/breadcrumbs.html" import breadcrumb %}
 {% from "../../ui-system/components/button.html" import button %}
 {% from "../../ui-system/components/dropdown.html" import dropdown %}
+{% from "../../ui-system/components/toast.html" import toast_provider %}
+{% from "./includes/custom_form_macros.html" import consent_boxes %}
 
 {% block body_class %}bg-white dark:bg-neutral-900{% endblock body_class %}
 
@@ -104,6 +106,10 @@ tags: testpress
 
   {# Mobile: price and the next step stay one tap away #}
   <div class="lg:hidden fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 backdrop-blur px-4 py-3 dark:bg-neutral-900/95 dark:border-neutral-700">
+    {# Custom form with only tick boxes: right above Buy now here too #}
+    <div x-show="$store.customForm.mode === 'consent'" x-cloak class="pb-3 mb-3 border-b border-gray-200 dark:border-neutral-700">
+      {{ consent_boxes("bar") }}
+    </div>
     <div class="flex items-center justify-between gap-x-3">
       <div class="min-w-0">
         <template x-if="!hasPlans">
@@ -123,13 +129,15 @@ tags: testpress
           </div>
         </template>
       </div>
-      <div class="shrink-0">{{ button(text="Buy now") }}</div>
+      <div class="shrink-0">{{ button(text="Buy now", extra_attrs='@click="$store.customForm.buy()" :disabled="$store.customForm.mode === \'consent\' && !$store.customForm.consentDone"') }}</div>
     </div>
   </div>
 
   {% include "./includes/installments_model.html" %}
   {% include "./includes/faculty_drawer.html" %}
   {% include "./includes/plan_drawer.html" %}
+  {% include "./includes/custom_form.html" %}
+  {{ toast_provider() }}
 
   {# Prototype only: barely visible state switcher, bottom right. #}
   {% set state_trigger %}
@@ -139,6 +147,13 @@ tags: testpress
   {% endset %}
   <div class="fixed bottom-20 lg:bottom-3 right-3 z-30">
     {% call dropdown(trigger=state_trigger, placement="top-end", width="large") %}
+      <p class="px-2 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-neutral-500">Custom form</p>
+      {% for f in [["none", "No custom form"], ["tc", "T&C only"], ["consent", "T&C + photo consent (Metier)"], ["questions", "Short questions + T&C"], ["errors", "Short questions: answers to fix"]] %}
+      <a href="?form={{ f[0] }}" class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-800">
+        {{ f[1] }}<span x-show="(new URLSearchParams(location.search).get('form') || 'none') === '{{ f[0] }}'"><i data-lucide="check" class="size-3.5 text-gray-500"></i></span>
+      </a>
+      {% endfor %}
+      <div class="my-1 border-t border-gray-200 dark:border-neutral-800"></div>
       <p class="px-2 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-neutral-500">Plans</p>
       <button type="button" @click="hasPlans = true; planCount = 3; open = false" class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-800">
         3 plans<span x-show="hasPlans && planCount === 3"><i data-lucide="check" class="size-3.5 text-gray-500"></i></span>
