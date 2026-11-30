@@ -29,7 +29,7 @@
 
     {% from "../../../ui-system/components/card.html" import card %}
     
-    <div class="grid lg:grid-cols-3 gap-6 items-stretch">
+    <div class="grid lg:grid-cols-3 gap-6 {{ 'items-start' if class.aiSummary else 'items-stretch' }}">
         <!-- Left Side (Bigger) -->
         <div class="lg:col-span-2 h-full flex flex-col gap-6">
             {% if class.status == 'Completed' and class.timing %}
@@ -41,6 +41,7 @@
                 {{ stats_card(title="Class ran for", icon="timer", value=ta.duration if ta else '—', description='Scheduled ' ~ class.timing.scheduledDuration, compact=true) }}
             </div>
             {% endif %}
+            {% set session_card %}
             {% call card(padding="p-0", extra_classes="grow flex flex-col") %}
                 <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700 flex justify-between items-center">
                     <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Session Information</h3>
@@ -49,7 +50,8 @@
                         {{ badge(text="Upcoming", variant="warning", icon="clock") }}
                     {% elif class.status == 'Live' %}
                         {{ badge(text="Live", variant="danger", icon="radio") }}
-                    {% elif class.status == 'Completed' %}
+                    {% elif class.status == 'Completed' and not (class.timing and class.timing.actual) %}
+                        {# When the Ended card shows an end time, it already says the class is over #}
                         {{ badge(text="Completed", variant="success", icon="check") }}
                     {% elif class.status == 'Cancelled' %}
                         {{ badge(text="Cancelled", icon="x") }}
@@ -343,10 +345,20 @@
                     </div>
                 </div>
             {% endcall %}
+            {% endset %}
+            {% if not class.aiSummary %}{{ session_card | safe }}{% endif %}
+
+            {% if class.aiSummary and ai_summaries[class.aiSummary] %}
+                {% set summary = ai_summaries[class.aiSummary] %}
+                {% set summary_key = class.id %}
+                {% include "./ai_summary.html" %}
+            {% endif %}
         </div>
         
         <!-- Right Side (Smaller) -->
-        <div class="lg:col-span-1 h-full">
+        <div class="lg:col-span-1 {{ 'flex flex-col gap-6 lg:sticky lg:top-6' if class.aiSummary else 'h-full' }}">
+            {# Ended class with an AI summary: Session Information sits here, above Participants, so the summary leads the page #}
+            {% if class.aiSummary %}{{ session_card | safe }}{% endif %}
             {% call card(padding="p-0", extra_classes="h-full flex flex-col") %}
                 <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700">
                     <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Participants</h3>

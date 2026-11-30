@@ -1,0 +1,94 @@
+{# AI Summary card for a completed Fermion class.
+   Needs: summary (an entry of _data/ai_summaries.json), summary_key (unique id for the collapse).
+   Text layout follows Preline's "Long-form AI response bubble" (headings + list-disc list-outside);
+   optional summary_collapsible (default off) for lists of summaries. Hidden by the page when there is no summary. #}
+{% from "../../../ui-system/components/card.html" import card %}
+
+{% macro summary_blocks(blocks) %}
+    {% for b in blocks %}
+        {% if b.h %}
+            <h5 class="text-sm font-semibold text-gray-800 dark:text-neutral-200 {% if not loop.first %}pt-2{% endif %}">{{ b.h | safe }}</h5>
+        {% elif b.p %}
+            <p class="text-sm leading-relaxed text-gray-700 dark:text-neutral-300">{{ b.p | safe }}</p>
+        {% elif b.ul %}
+            <ul class="list-disc list-outside ps-5 space-y-2 text-sm leading-relaxed text-gray-700 dark:text-neutral-300 marker:text-gray-400 dark:marker:text-neutral-500">
+                {% for item in b.ul %}
+                    {% if item.text %}
+                        <li class="ps-1">
+                            {{ item.text | safe }}
+                            <ul class="mt-2 list-[circle] list-outside ps-5 space-y-1.5">
+                                {% for sub in item.items %}<li class="ps-1">{{ sub | safe }}</li>{% endfor %}
+                            </ul>
+                        </li>
+                    {% else %}
+                        <li class="ps-1">{{ item | safe }}</li>
+                    {% endif %}
+                {% endfor %}
+            </ul>
+        {% endif %}
+    {% endfor %}
+{% endmacro %}
+
+{% macro summary_section(section) %}
+    <section class="space-y-3">
+        <h4 class="text-base font-semibold text-gray-800 dark:text-neutral-200">{{ section.title }}</h4>
+        {{ summary_blocks(section.blocks) }}
+    </section>
+{% endmacro %}
+
+<div data-ai-summary>
+{% call card(padding="p-0") %}
+    <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700 flex justify-between items-center gap-x-3">
+        <h3 class="inline-flex items-center gap-x-2 text-lg font-medium text-gray-800 dark:text-neutral-200">
+            <i data-lucide="sparkles" class="size-5 shrink-0 text-primary-600 dark:text-primary-500"></i>
+            AI Summary
+        </h3>
+
+        <!-- Copy (Preline AI response bubble action) -->
+        <div x-data="{ copied: false }" class="hs-tooltip [--placement:top] inline-block -my-1">
+            <button type="button"
+                    @click="navigator.clipboard && navigator.clipboard.writeText($root.closest('[data-ai-summary]').querySelector('[data-summary-text]').innerText); copied = true; setTimeout(() => copied = false, 2000)"
+                    class="hs-tooltip-toggle flex justify-center items-center size-8 text-sm text-gray-800/70 dark:text-neutral-200/70 hover:bg-gray-100 dark:hover:bg-neutral-700 rounded-full focus:outline-none focus:bg-gray-100 dark:focus:bg-neutral-700"
+                    aria-label="Copy summary">
+                <i x-show="!copied" data-lucide="copy" class="shrink-0 size-4"></i>
+                <i x-show="copied" x-cloak data-lucide="check" class="shrink-0 size-4 text-primary-600 dark:text-primary-500"></i>
+                <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity inline-block absolute invisible z-10 py-1 px-2 bg-gray-900 dark:bg-white text-xs font-medium text-white dark:text-neutral-800 rounded-md shadow-sm whitespace-nowrap" role="tooltip">
+                    <span x-text="copied ? 'Copied' : 'Copy summary'">Copy summary</span>
+                </span>
+            </button>
+        </div>
+    </div>
+
+    {# Class detail pages show the full summary. Set summary_collapsible = true where many summaries
+       are listed (public report card): each then previews at a fixed height (max-h-80) with a fade
+       and a Show/Hide toggle styled like Preline's collapse, hidden when the summary fits. #}
+    {% set code_classes = "space-y-6 [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-gray-800 [&_code]:bg-gray-100 [&_code]:rounded [&_code]:px-1 [&_code]:py-0.5 dark:[&_code]:bg-neutral-700 dark:[&_code]:text-neutral-200" %}
+    {% if summary_collapsible %}
+    <div class="p-5 space-y-5" x-data="{ open: false, long: false, check() { const t = this.$refs.text; if (t.clientHeight) this.long = t.scrollHeight > t.clientHeight + 8; } }"
+         x-init="$nextTick(() => check())" @lc-state.window="setTimeout(() => check(), 50)">
+        <div class="relative">
+            <div x-ref="text" data-summary-text :class="open ? '' : 'max-h-80 overflow-hidden'" class="max-h-80 overflow-hidden {{ code_classes }}">
+                {% for section in summary.sections %}{{ summary_section(section) }}{% endfor %}
+            </div>
+            <div x-show="long && !open" class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-white dark:from-neutral-800"></div>
+        </div>
+
+        <button type="button" x-show="long" x-cloak @click="open = !open; if (!open) $root.closest('[data-ai-summary]').scrollIntoView({ block: 'start', behavior: 'smooth' })" :aria-expanded="open"
+                class="inline-flex items-center gap-x-1 text-sm font-semibold rounded-lg border border-transparent text-primary-600 dark:text-primary-500 decoration-2 hover:text-primary-700 dark:hover:text-primary-400 hover:underline focus:outline-none focus:underline">
+            <span x-text="open ? 'Show less' : 'Show full summary'">Show full summary</span>
+            <svg :class="open && 'rotate-180'" class="shrink-0 size-4 transition-transform" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+    {% else %}
+    <div class="p-5 space-y-6">
+        <div data-summary-text class="{{ code_classes }}">
+            {% for section in summary.sections %}{{ summary_section(section) }}{% endfor %}
+        </div>
+    {% endif %}
+
+        <p class="flex items-center gap-x-1.5 text-xs text-gray-500 dark:text-neutral-500">
+            <i data-lucide="info" class="size-3.5 shrink-0"></i>
+            Generated by AI from the class recording. It can make mistakes.
+        </p>
+    </div>
+{% endcall %}
+</div>
