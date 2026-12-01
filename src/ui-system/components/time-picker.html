@@ -1,0 +1,59 @@
+{# Time picker — from the Preline "Time Picker › Custom dropdown picker": a text input with a clock button that opens
+   hours / minutes / AM-PM columns and a Now · OK footer. Colours use the ui-system primary; the dropdown is Alpine.
+
+   name, id, label, placeholder, required, help_text — as on the input macro
+   minute_step — minutes listed (5 → 00, 05, 10 …)
+   x_model     — Alpine expression that receives the picked time, e.g. "09:30 AM" #}
+{% macro time_picker(name, id="", label="", placeholder="hh:mm AM", required=false, help_text="", minute_step=5, x_model="") %}
+{% set element_id = id if id else name %}
+{% set chip = "flex justify-center items-center p-1.5 w-10 text-center text-sm rounded-md cursor-pointer" %}
+<div class="w-full"
+     x-data="{ open: false, h: '', m: '', ap: 'AM', value: '',
+               pick() { if (this.h && this.m) this.value = this.h + ':' + this.m + ' ' + this.ap; },
+               now() { const d = new Date(); let hr = d.getHours(); this.ap = hr >= 12 ? 'PM' : 'AM'; hr = hr % 12 || 12;
+                       this.h = String(hr).padStart(2, '0'); this.m = String(Math.floor(d.getMinutes() / {{ minute_step }}) * {{ minute_step }}).padStart(2, '0'); this.pick(); } }"
+     {% if x_model %}x-effect="{{ x_model }} = value"{% endif %}
+     @keydown.escape="open = false" @click.outside="open = false">
+  {% if label %}
+    <label for="{{ element_id }}" class="block mb-2 text-sm font-medium text-gray-800 dark:text-neutral-200">
+      {{ label }}{% if required %} <span class="text-red-500">*</span>{% endif %}
+    </label>
+  {% endif %}
+  <div class="relative">
+    <input type="text" id="{{ element_id }}" name="{{ name }}" readonly :value="value" @click="open = !open" placeholder="{{ placeholder }}"
+           class="py-2 sm:py-2.5 ps-3 pe-11 block w-full bg-white border border-gray-200 rounded-lg sm:text-sm text-gray-800 placeholder:text-gray-500 cursor-pointer focus:border-primary-700 focus:ring-primary-700 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-200 dark:placeholder:text-neutral-400">
+    <div class="absolute inset-y-0 end-0 flex items-center pe-2">
+      <button type="button" @click="open = !open" :aria-expanded="open" aria-label="Pick a time"
+              class="size-7 shrink-0 inline-flex justify-center items-center rounded-full text-gray-800 hover:bg-gray-50 focus:outline-hidden focus:bg-gray-50 dark:text-white dark:hover:bg-neutral-700">
+        <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </button>
+    </div>
+
+    <div x-show="open" x-cloak x-transition.opacity.duration.100ms role="dialog" aria-label="Pick a time"
+         class="absolute z-30 mt-1 bg-white border border-gray-200 shadow-xl rounded-lg dark:bg-neutral-900 dark:border-neutral-700">
+      <div class="flex divide-x divide-gray-200 dark:divide-neutral-800">
+        <div class="p-1 max-h-56 overflow-y-auto">
+          {% for n in range(1, 13) %}{% set v = ("0" ~ n) if n < 10 else (n | string) %}
+            <button type="button" @click="h = '{{ v }}'; pick()" :class="h === '{{ v }}' ? 'bg-primary-600 text-white' : 'text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-700'" class="{{ chip }}">{{ v }}</button>
+          {% endfor %}
+        </div>
+        <div class="p-1 max-h-56 overflow-y-auto">
+          {% for n in range(0, 60, minute_step) %}{% set v = ("0" ~ n) if n < 10 else (n | string) %}
+            <button type="button" @click="m = '{{ v }}'; pick()" :class="m === '{{ v }}' ? 'bg-primary-600 text-white' : 'text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-700'" class="{{ chip }}">{{ v }}</button>
+          {% endfor %}
+        </div>
+        <div class="p-1">
+          {% for v in ["AM", "PM"] %}
+            <button type="button" @click="ap = '{{ v }}'; pick()" :class="ap === '{{ v }}' ? 'bg-primary-600 text-white' : 'text-gray-800 hover:bg-gray-100 dark:text-neutral-200 dark:hover:bg-neutral-700'" class="{{ chip }}">{{ v }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="py-2 px-3 flex justify-between items-center gap-2 border-t border-gray-200 dark:border-neutral-700">
+        <button type="button" @click="now()" class="text-[13px] font-medium text-gray-800 hover:text-primary-700 focus:outline-hidden focus:text-primary-700 dark:text-white">Now</button>
+        <button type="button" @click="open = false" class="py-1 px-2.5 text-[13px] font-medium rounded-md bg-primary-600 text-white hover:bg-primary-700 focus:outline-hidden focus:bg-primary-700">OK</button>
+      </div>
+    </div>
+  </div>
+  {% if help_text %}<p class="mt-1.5 text-xs text-gray-500 dark:text-neutral-400">{{ help_text }}</p>{% endif %}
+</div>
+{% endmacro %}

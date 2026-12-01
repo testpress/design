@@ -17,6 +17,8 @@ date: 2026-11-30
 {% from "../../ui-system/components/toast.html" import toast_provider %}
 {% from "../../ui-system/components/input.html" import input %}
 
+{% set builder_url = '/testpress/product_custom_form/builder/' | url %}
+
 {% block body_class %}overflow-y-scroll min-h-screen bg-gray-100{% endblock body_class %}
 
 {% block content %}
@@ -51,7 +53,7 @@ date: 2026-11-30
           icon="clipboard-check",
           primary_action_text="Create form",
           primary_action_icon="plus",
-          primary_action_attrs='@click="toast(\'Creating a form opens the form builder, the next screen to design\')"',
+          primary_action_href=builder_url ~ "?state=new",
           secondary_action_text="Use an existing form",
           secondary_action_attrs='@click="openPicker()"'
         ) }}
@@ -63,7 +65,7 @@ date: 2026-11-30
           icon="clipboard-check",
           primary_action_text="Create form",
           primary_action_icon="plus",
-          primary_action_attrs='@click="toast(\'Creating a form opens the form builder, the next screen to design\')"'
+          primary_action_href=builder_url ~ "?state=new"
         ) }}
       </div>
     </div>
@@ -95,7 +97,7 @@ date: 2026-11-30
             </div>
             <div class="flex items-center gap-2">
               {{ button(text="Preview", icon="eye", variant="secondary", extra_attrs='@click="openPreview()"') }}
-              {{ button(text="Edit form", icon="pencil", variant="secondary", extra_attrs='@click="toast(\'Editing opens the form builder, the next screen to design\')"') }}
+              {{ button(text="Edit form", icon="pencil", variant="secondary", extra_attrs='@click="location.href = \'' ~ builder_url ~ '?form=\' + attached.id"') }}
               {% set menu_trigger %}
                 {{ button(variant="secondary", icon="ellipsis-vertical", extra_attrs='aria-haspopup="menu" aria-label="More actions"') }}
               {% endset %}
@@ -115,7 +117,7 @@ date: 2026-11-30
                   <i :data-lucide="q.icon" class="size-4"></i>
                 </span>
                 <div class="min-w-0">
-                  <p class="text-sm text-gray-800" x-html="q.html"></p>
+                  <p class="text-sm text-gray-800 [&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="q.html"></p>
                   <p class="mt-0.5 text-xs text-gray-500" x-text="q.type + (q.required ? ' · Required' : '')"></p>
                 </div>
               </li>
@@ -175,7 +177,7 @@ date: 2026-11-30
                 <template x-for="(q, i) in attached.questions" :key="i">
                   <label class="flex gap-x-3 text-sm/6 font-medium text-gray-800 cursor-pointer">
                     <input type="checkbox" x-model="answers[i]" class="shrink-0 mt-1 size-4 bg-transparent border-gray-300 rounded-sm shadow-2xs text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600">
-                    <span><span x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
+                    <span><span class="[&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
                   </label>
                 </template>
               </div>
@@ -191,7 +193,7 @@ date: 2026-11-30
             <div class="p-5 flex flex-col gap-6">
               <template x-for="(q, i) in attached.questions" :key="i">
                 <div x-show="q.type !== 'Decision box'" class="space-y-2">
-                  <p class="text-sm font-medium text-gray-800"><span x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></p>
+                  <p class="text-sm font-medium text-gray-800"><span class="[&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></p>
                   <template x-if="q.type === 'Short answer'">
                     {{ input(name="preview_answer", x_model="answers[i]") }}
                   </template>
@@ -223,7 +225,7 @@ date: 2026-11-30
                 <template x-for="(q, i) in attached.questions" :key="'t' + i">
                   <label x-show="q.type === 'Decision box'" class="flex gap-x-3 text-sm/6 font-medium text-gray-800 cursor-pointer">
                     <input type="checkbox" x-model="answers[i]" class="shrink-0 mt-1 size-4 bg-transparent border-gray-300 rounded-sm shadow-2xs text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600">
-                    <span><span x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
+                    <span><span class="[&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
                   </label>
                 </template>
               </div>
@@ -316,6 +318,15 @@ date: 2026-11-30
         this.forms = PRODUCT_FORMS.map((f) => Object.assign({}, f, { usedIn: f.usedIn.filter((p) => p !== THIS_PRODUCT) }));
         if (["attached", "change", "preview"].includes(this.state)) this.attach(2);
         if (this.state === "preview-questions") this.attach(6);
+        // Prototype handoff from the form builder: show the form as just published
+        if (this.state === "published") {
+          const saved = JSON.parse(sessionStorage.getItem("cf-published") || "null");
+          if (saved) {
+            const known = this.forms.find((f) => f.id === saved.id);
+            if (known) Object.assign(known, { name: saved.name, questions: saved.questions }); else this.forms.unshift(saved);
+            this.attach(saved.id);
+          } else this.attach(2);
+        }
         if (this.state.startsWith("preview")) this.$nextTick(() => setTimeout(() => this.openPreview(), 100));
         if (this.state === "first") this.hasForms = false;
         if (this.state === "pick" || this.state === "change") this.$nextTick(() => setTimeout(() => this.openPicker(), 100));

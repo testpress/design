@@ -1,0 +1,106 @@
+{# Script for ui-system/components/text-editor.html: Trix 2 (Basecamp's editor) from unpkg, with no toolbar.
+   Selecting words opens the macro's link popover under them; Link / Unlink apply to the selected words. Include once per page. #}
+<link rel="stylesheet" href="https://unpkg.com/trix@2.1.8/dist/trix.css">
+<script src="https://unpkg.com/trix@2.1.8/dist/trix.umd.min.js"></script>
+<style>
+  /* trix.css gives the editor its own border and height; the textarea-looking box replaces them */
+  .ui-trix trix-toolbar { display: none; }
+  .ui-trix trix-editor { border: 0; border-radius: 0.5rem; margin: 0; min-height: 0; padding: 0.625rem 0.75rem; font-size: 0.875rem; line-height: 1.5rem; color: rgb(31 41 55); outline: none; }
+  .dark .ui-trix trix-editor { color: rgb(229 229 229); }
+  .ui-trix trix-editor:empty:not(:focus)::before { color: rgb(107 114 128); }
+  .ui-trix trix-editor a { color: rgb(5 150 105); text-decoration: underline; text-underline-offset: 2px; }
+</style>
+<script>
+  document.addEventListener("alpine:init", () => {
+    let uid = 0;
+
+    Alpine.data("uiTextEditor", (config = {}) => {
+      let editor = null; // the <trix-editor> element, kept out of Alpine's reactive data
+      return {
+        link: { open: false, top: 0, left: 0, url: "", editing: false, range: null },
+
+        init() {
+          const n = ++uid;
+          const toolbar = document.createElement("trix-toolbar"); // empty: Trix otherwise adds its own toolbar
+          toolbar.id = "ui-trix-toolbar-" + n;
+          const input = document.createElement("input");
+          input.type = "hidden"; input.id = "ui-trix-input-" + n; input.value = config.content || "";
+          editor = document.createElement("trix-editor");
+          editor.setAttribute("input", input.id);
+          editor.setAttribute("toolbar", toolbar.id);
+          if (config.placeholder) editor.setAttribute("placeholder", config.placeholder);
+          this.$refs.mount.append(toolbar, input, editor);
+
+          if (config.singleLine) editor.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+          editor.addEventListener("trix-file-accept", (e) => e.preventDefault()); // no attachments
+          editor.addEventListener("trix-change", () => {
+            // Trix wraps content in <div>; labels want inline HTML
+            const html = editor.value.replace(/^<div>/, "").replace(/<\/div>$/, "").replace(/<br>$/, "");
+            this.$dispatch("editor-change", { html, text: editor.editor.getDocument().toString().trim() });
+          });
+          // Any finished selection in the field (a drag that ends anywhere, double-click, Shift + arrows, Ctrl + A),
+          // or a click inside a link, opens the popover. Watch the page selection, waiting while the mouse is down.
+          let mouseDown = false, wait;
+          document.addEventListener("mousedown", () => { mouseDown = true; });
+          document.addEventListener("mouseup", (e) => { mouseDown = false; const inField = editor.contains(e.target); setTimeout(() => this.maybeOpen(inField), 60); });
+          document.addEventListener("selectionchange", () => { if (mouseDown) return; clearTimeout(wait); wait = setTimeout(() => this.maybeOpen(false), 250); });
+        },
+
+        // byClick: a click in the field may open an existing link to edit; a caret just landing in a link doesn't
+        maybeOpen(byClick) {
+          const sel = window.getSelection();
+          if (!sel || !sel.rangeCount || !editor.contains(sel.anchorNode)) return; // selection elsewhere (e.g. the URL box)
+          const picked = !sel.isCollapsed && sel.toString().trim();
+          const anchorEl = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+          const linkEl = !picked && byClick && anchorEl && anchorEl.closest("a");
+          if (!picked && !(linkEl && editor.contains(linkEl))) return this.closeLink();
+
+          let range = editor.editor.getSelectedRange();
+          let rect = sel.getRangeAt(0).getBoundingClientRect();
+          let url = "";
+          if (linkEl) { // cursor inside a link: edit the whole link
+            const doc = editor.editor.getDocument();
+            if (doc.getRangeOfCommonAttributeAtPosition) range = doc.getRangeOfCommonAttributeAtPosition("href", range[0]);
+            rect = linkEl.getBoundingClientRect();
+            url = linkEl.getAttribute("href") || "";
+          } else if (editor.editor.getDocument().getCommonAttributesAtRange(range).href) {
+            url = editor.editor.getDocument().getCommonAttributesAtRange(range).href;
+          }
+          if (this.link.open && this.link.range && this.link.range[0] === range[0] && this.link.range[1] === range[1]) return; // already open here
+          const host = this.$refs.mount.getBoundingClientRect();
+          this.link = {
+            open: true, editing: !!url, range, url,
+            top: rect.bottom - host.top + 8,
+            left: Math.max(0, Math.min(rect.left - host.left, host.width - 320)),
+          };
+          setTimeout(() => this.$refs.url.focus(), 20);
+        },
+        applyLink() {
+          const url = this.link.url.trim();
+          if (!url) return this.removeLink();
+          // Leave out spaces at either end of the selection, so only the words are linked
+          let [start, end] = this.link.range;
+          const text = editor.editor.getDocument().toString();
+          while (start < end && /\s/.test(text[start])) start++;
+          while (end > start && /\s/.test(text[end - 1])) end--;
+          this.link.range = [start, end];
+          editor.editor.setSelectedRange(this.link.range);
+          editor.editor.activateAttribute("href", /^(https?:|mailto:)/.test(url) ? url : "https://" + url);
+          this.closeLink(true);
+        },
+        removeLink() {
+          editor.editor.setSelectedRange(this.link.range);
+          editor.editor.deactivateAttribute("href");
+          this.closeLink(true);
+        },
+        closeLink(refocus) {
+          if (!this.link.open) return;
+          const end = this.link.range ? this.link.range[1] : null;
+          this.link = { open: false, top: 0, left: 0, url: "", editing: false, range: null };
+          if (refocus && end !== null) { editor.focus(); editor.editor.setSelectedRange([end, end]); }
+        },
+        focus() { if (editor) editor.focus(); },
+      };
+    });
+  });
+</script>

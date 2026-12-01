@@ -1,0 +1,96 @@
+{# Editor for the open question card (Alpine `q`). Only the settings its type supports are shown. ui-system macros only. #}
+{% from "../../../ui-system/components/input.html" import input %}
+{% from "../../../ui-system/components/textarea.html" import textarea %}
+{% from "../../../ui-system/components/text-editor.html" import text_editor %}
+{% from "../../../ui-system/components/switch.html" import switch %}
+{% from "../../../ui-system/components/checkbox.html" import checkbox %}
+{% from "../../../ui-system/components/radio.html" import radio %}
+{% from "../../../ui-system/components/button.html" import button %}
+
+{# Question + type #}
+<div class="grid sm:grid-cols-3 gap-4">
+  <div class="sm:col-span-2">
+    {# Tick boxes: link words right inside the question (select words → Link → paste the URL) #}
+    <template x-if="q.type === 15">
+      {{ text_editor(name="question_html", label="Question", placeholder="I have read and agree to the Terms and Conditions.", single_line=true, x_content="q.html || esc(q.label)", extra_attrs='@editor-change="q.html = $event.detail.html; q.label = $event.detail.text; q.err && check(q)"') }}
+    </template>
+    <template x-if="q.type !== 15">
+      {{ textarea(name="question_label", label="Question", rows="2", placeholder="Type the question", x_model="q.label", extra_attrs='data-question-label @input="q.err && check(q)"') }}
+    </template>
+  </div>
+  <div>
+    <p class="block mb-2 text-sm font-medium text-gray-800">Type</p>
+    {% set type_trigger %}
+      {{ button(text='<span class="flex text-gray-500" x-html="\'<i data-lucide=&quot;\' + typeOf(q).icon + \'&quot; class=&quot;shrink-0 size-3.5&quot;></i>\'"></span><span class="flex-1 text-start truncate" x-text="typeOf(q).label"></span>', variant="secondary", icon="chevron-down", icon_position="right", full_width=true, extra_attrs='aria-haspopup="menu"') }}
+    {% endset %}
+    <div class="[&>div]:block">{{ type_menu(type_trigger, "changeType(q, t.id)") }}</div>
+  </div>
+</div>
+
+{# Choices #}
+<template x-if="isChoice(q)">
+  <div class="space-y-2">
+    <p class="text-sm font-medium text-gray-800">Choices</p>
+    <template x-for="(c, i) in q.choices" :key="i">
+      <div class="flex items-center gap-x-2">
+        {{ input(name="choice", placeholder="Choice", x_model="q.choices[i]", extra_attrs='data-choice-input @input="q.err && check(q)" @keydown.enter.prevent="addChoice(q)" :aria-label="\'Choice \' + (i + 1)"') }}
+        {{ button(variant="ghost", icon="x", extra_attrs='@click="q.choices.splice(i, 1); q.err && check(q)" :aria-label="\'Remove choice \' + (i + 1)"') }}
+      </div>
+    </template>
+    {{ button(text="Add choice", variant="link", icon="plus", extra_attrs='@click="addChoice(q)"') }}
+  </div>
+</template>
+
+{# Help text: stored today but the current builder never shows it #}
+{{ input(name="help_text", label="Help text", placeholder="Shown under the question, e.g. where to find this number", x_model="q.help") }}
+
+{# Answer format: presets first, a pattern only for anything else, with a box to try it #}
+<template x-if="q.type === 5">
+  <div class="space-y-3">
+    <p class="text-sm font-medium text-gray-800">Answer format</p>
+    <div class="flex flex-wrap gap-x-6 gap-y-2">
+      {{ radio(name="answer_format", id="format-any", value="any", label="Any text", x_model="q.format", extra_attrs='@change="setFormat(q, \'any\')"') }}
+      {{ radio(name="answer_format", id="format-letters", value="letters", label="Letters only", x_model="q.format", extra_attrs='@change="setFormat(q, \'letters\')"') }}
+      {{ radio(name="answer_format", id="format-digits", value="digits", label="Digits only", x_model="q.format", extra_attrs='@change="setFormat(q, \'digits\')"') }}
+      {{ radio(name="answer_format", id="format-custom", value="custom", label="Custom pattern", x_model="q.format", extra_attrs='@change="setFormat(q, \'custom\')"') }}
+    </div>
+    <div x-show="q.format === 'custom'" class="p-4 rounded-xl bg-gray-50 space-y-4">
+      <div class="grid sm:grid-cols-2 gap-3">
+        {{ input(name="pattern", label="Pattern (regex)", placeholder="^MA\\d{7}$", x_model="q.pattern", extra_classes="font-mono", extra_attrs='@input="q.err && check(q)"', x_error="patternBroken(q) ? 'This pattern isn\\'t valid.' : ''") }}
+        {{ input(name="pattern_error", label="Message when it doesn't match", placeholder="Enter a valid value.", x_model="q.error") }}
+      </div>
+      <div class="space-y-2">
+        {{ input(name="pattern_test", label="Try an answer", placeholder="Type a sample answer", x_model="q.test") }}
+        <p x-show="q.test && q.pattern && !patternBroken(q)" class="inline-flex items-center gap-x-1.5 text-sm" :class="matches(q, q.test) ? 'text-gray-800' : 'text-red-600'">
+          <i x-show="matches(q, q.test)" data-lucide="circle-check" class="size-4 text-primary-600"></i>
+          <i x-show="!matches(q, q.test)" data-lucide="circle-x" class="size-4"></i>
+          <span x-text="matches(q, q.test) ? 'Accepted' : (q.error || 'Not accepted')"></span>
+        </p>
+      </div>
+    </div>
+  </div>
+</template>
+
+{# File: AI reading, only when the institute has AI-OCR #}
+<template x-if="q.type === 1">
+  <div class="space-y-3">
+    {{ switch(size="sm", label="Read uploaded files with AI", description="Pulls details out of each file into your export. ₹1 per file.", x_model="q.ai") }}
+    <div x-show="q.ai" class="sm:ps-14">
+      {{ textarea(name="ai_prompt", rows="2", placeholder="What to pull out, e.g. the student's name, roll number and exam date", x_model="q.aiPrompt") }}
+    </div>
+  </div>
+</template>
+
+{# Rules #}
+<div class="flex flex-wrap items-start justify-between gap-x-8 gap-y-4 pt-1">
+  <div class="flex flex-col gap-y-4">
+    {{ switch(size="sm", label="Required", description="Students must answer before they continue.", x_model="q.required") }}
+    <template x-if="canBeUnique(q)">
+      {{ switch(size="sm", label="Unique", description="Two students can't give the same answer. A student can reuse their own.", x_model="q.unique") }}
+    </template>
+    <template x-if="form.type === 'registration'">
+      {{ switch(size="sm", label="Only admins see this", description="Students don't see it. Admins fill it on the student's profile.", x_model="q.hidden") }}
+    </template>
+  </div>
+  {{ button(text="Done", variant="secondary", extra_attrs='@click="openId = null"') }}
+</div>

@@ -1,0 +1,119 @@
+{# Live student preview in the builder. Product forms show exactly the product page design (pushed in 62ee12f):
+   - only tick boxes: the purchase card, tick boxes above Buy now, which stays off until they're ticked;
+   - any other question: the "Buy <product>" window, questions first, tick boxes and Continue at the bottom.
+   Other form types (Registration here) show the questions with their own submit button. You can fill it in. #}
+{% from "../../../ui-system/components/card.html" import card %}
+{% from "../../../ui-system/components/input.html" import input %}
+{% from "../../../ui-system/components/textarea.html" import textarea %}
+{% from "../../../ui-system/components/button.html" import button %}
+{% from "../../../ui-system/components/date-picker.html" import date_picker %}
+{% from "../../../ui-system/components/time-picker.html" import time_picker %}
+{% from "../../../ui-system/components/select.html" import select %}
+{% from "../../../ui-system/components/upload.html" import upload %}
+{% set check_classes = "shrink-0 mt-1 size-4 bg-transparent border-gray-300 shadow-2xs text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600" %}
+
+{# A tick-box question, as the ui-system checkbox renders it #}
+{% macro tick(list) %}
+  <template x-for="q in {{ list }}" :key="q.id">
+    <label x-show="q.type === 15" class="flex gap-x-3 text-sm/6 font-medium text-gray-800 cursor-pointer">
+      <input type="checkbox" x-model="q.value" class="{{ check_classes }} rounded-sm">
+      <span><span class="[&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="labelHtml(q)"></span><span x-show="q.required" class="text-red-500"> *</span>
+        <span x-show="q.help" class="block text-xs font-normal text-gray-500" x-text="q.help"></span></span>
+    </label>
+  </template>
+{% endmacro %}
+
+{# Any other question #}
+{% macro fields(list) %}
+  <template x-for="q in {{ list }}" :key="q.id">
+    <div x-show="q.type !== 15" class="space-y-2">
+      <p class="text-sm font-medium text-gray-800"><span x-text="q.label || 'Untitled question'"></span><span x-show="q.required" class="text-red-500"> *</span></p>
+      <template x-if="q.type === 11">
+        {{ date_picker(name="preview_date", placeholder="Select date", x_model="q.value") }}
+      </template>
+      <template x-if="q.type === 12">
+        {{ time_picker(name="preview_time", x_model="q.value") }}
+      </template>
+      <template x-if="[3, 4, 5, 13, 14].includes(q.type)">
+        {{ input(name="preview_field", x_model="q.value", help_text="", extra_attrs=':type="{ 5: \'text\', 13: \'email\', 14: \'url\', 3: \'number\', 4: \'number\', 11: \'date\', 12: \'time\' }[q.type]" :placeholder="{ 13: \'name@example.com\', 14: \'https://\' }[q.type] || \'\'"', x_error="matches(q, q.value) ? '' : (q.error || 'Enter a valid value.')") }}
+      </template>
+      <template x-if="q.type === 6">
+        {{ textarea(name="preview_paragraph", rows="3", x_model="q.value") }}
+      </template>
+      <template x-if="q.type === 7 || q.type === 8">
+        <div class="flex flex-wrap gap-x-6 gap-y-2">
+          <template x-for="c in q.choices.filter(Boolean)" :key="c">
+            <label class="flex gap-x-2.5 text-sm text-gray-800 cursor-pointer">
+              <template x-if="q.type === 7"><input type="radio" :name="'pv-' + q.id" :value="c" x-model="q.value" class="shrink-0 mt-0.5 size-4 bg-transparent border-gray-300 rounded-full text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600"></template>
+              <template x-if="q.type === 8"><input type="checkbox" :value="c" x-model="q.value" class="shrink-0 mt-0.5 size-4 bg-transparent border-gray-300 rounded-sm text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600"></template>
+              <span x-text="c"></span>
+            </label>
+          </template>
+        </div>
+      </template>
+      <template x-if="q.type === 9 || q.type === 10">
+        <div>
+          <template x-if="q.type === 9">{{ select(name="preview_choice", placeholder="Choose one", x_options="q.choices.filter(Boolean).map((c) => ({ value: c, label: c }))", x_model="q.value") }}</template>
+          <template x-if="q.type === 10">{{ select(name="preview_choices", placeholder="Choose one or more", multiple=true, x_options="q.choices.filter(Boolean).map((c) => ({ value: c, label: c }))", x_model="q.value") }}</template>
+        </div>
+      </template>
+      <template x-if="q.type === 1">
+        <div @change.capture="q.value = $event.target.files && $event.target.files.length ? $event.target.files[0].name : q.value">
+          {{ upload(name="preview_file", max_size="5MB", accepted_formats="pdf,jpg,png", dropzone_title="Drop your file here or") }}
+        </div>
+      </template>
+      <template x-if="q.type === 2">
+        <div @change.capture="q.value = $event.target.files && $event.target.files.length ? $event.target.files[0].name : q.value">
+          {{ upload(name="preview_photo", max_size="5MB", accepted_formats="jpg,png", dropzone_title="Drop your photo here or", icon="image-up") }}
+        </div>
+      </template>
+      <p x-show="q.help" class="text-xs text-gray-500" x-text="q.help"></p>
+    </div>
+  </template>
+{% endmacro %}
+
+{% call card(padding="p-0", extra_classes="rounded-none sm:rounded-xl border-x-0 sm:border-x") %}
+  <div class="px-5 py-4 border-b border-gray-200 flex justify-between items-center gap-x-3">
+    <h3 class="inline-flex items-center gap-x-2 text-lg font-medium text-gray-800">
+      <i data-lucide="eye" class="size-5 shrink-0 text-gray-500"></i>
+      Student preview
+    </h3>
+    <span x-show="hasAnswers" x-cloak class="-my-1">{{ button(text="Clear answers", variant="ghost", size="sm", extra_attrs='@click="resetPreview()"') }}</span>
+  </div>
+
+  <div class="p-5 lg:max-h-[calc(100vh-10rem)] lg:overflow-y-auto sm:rounded-b-xl">
+    <p x-show="!previewQuestions.length" class="py-10 text-center text-sm text-gray-500">Questions you add show up here.</p>
+
+    {# Product, only tick boxes: the purchase card #}
+    <div x-show="previewQuestions.length && form.type === 'product' && tickOnly" class="">
+      <div class="flex flex-col gap-5">
+        <div>
+          <p class="text-sm text-gray-500">NORCET-12 Regular Batch (6 months)</p>
+          <p class="mt-1 font-semibold text-3xl text-gray-900">₹12,000</p>
+        </div>
+        <div class="flex flex-col gap-3">{{ tick("previewQuestions") }}</div>
+        {{ button(text="Buy now", size="lg", full_width=true, extra_attrs=':disabled="missing > 0" @click="toast(\'Preview only. Nothing is paid.\')"') }}
+      </div>
+    </div>
+
+    {# Product with other questions: the "Buy <product>" window #}
+    <div x-show="previewQuestions.length && form.type === 'product' && !tickOnly" class="">
+      <p class="mb-5 text-base font-semibold text-gray-800">Buy NORCET-12 Regular Batch (6 months)</p>
+      <div class="flex flex-col gap-6">
+        {{ fields("previewQuestions") }}
+        <div x-show="previewQuestions.some((q) => q.type === 15)" class="flex flex-col gap-3">{{ tick("previewQuestions") }}</div>
+        {{ button(text="Continue to payment", size="lg", full_width=true, extra_attrs=':disabled="missing > 0" @click="toast(\'Preview only. Nothing is paid.\')"') }}
+      </div>
+    </div>
+
+    {# Other form types: the questions with their own button #}
+    <div x-show="previewQuestions.length && form.type !== 'product'" class="">
+      <p class="mb-5 text-base font-semibold text-gray-800">A few more details</p>
+      <div class="flex flex-col gap-6">
+        {{ fields("previewQuestions") }}
+        <div x-show="previewQuestions.some((q) => q.type === 15)" class="flex flex-col gap-3">{{ tick("previewQuestions") }}</div>
+        {{ button(text="Sign up", size="lg", full_width=true, extra_attrs=':disabled="missing > 0" @click="toast(\'Preview only. Nothing is submitted.\')"') }}
+      </div>
+    </div>
+  </div>
+{% endcall %}

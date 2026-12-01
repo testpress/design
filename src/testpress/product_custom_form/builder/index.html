@@ -1,0 +1,432 @@
+---
+title: Custom Form builder
+tags: testpress
+date: 2026-11-30
+---
+
+{% extends "layouts/admin_base.html" %}
+
+{% from "../../../ui-system/components/breadcrumbs.html" import breadcrumb %}
+{% from "../../../ui-system/components/page-header.html" import page_header %}
+{% from "../../../ui-system/components/button.html" import button %}
+{% from "../../../ui-system/components/card.html" import card %}
+{% from "../../../ui-system/components/input.html" import input %}
+{% from "../../../ui-system/components/dropdown.html" import dropdown %}
+{% from "../../../ui-system/components/modal.html" import modal %}
+{% from "../../../ui-system/components/alert.html" import alert %}
+{% from "../../../ui-system/components/popover.html" import popover %}
+{% from "../../../ui-system/components/toast.html" import toast_provider %}
+
+{# Field type menu (Add question and Change type), inside a ui-system dropdown. #}
+{% macro type_menu(trigger, action, placement="bottom-start") %}
+  {% call dropdown(trigger=trigger, placement=placement, width="w-72 max-h-96 overflow-y-auto") %}
+    <template x-for="g in typeGroups" :key="g">
+      <div class="pb-1">
+        <p class="px-2 pt-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-gray-400" x-text="g"></p>
+        <template x-for="t in typesIn(g)" :key="t.id">
+          <button type="button" role="menuitem" @click="{{ action }}; open = false"
+                  class="w-full flex items-start gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start text-gray-800 hover:bg-gray-100 focus:outline-none focus:bg-gray-100">
+            <i :data-lucide="t.icon" class="shrink-0 size-4 mt-0.5 text-gray-500"></i>
+            <span class="flex flex-col">
+              <span x-text="t.label"></span>
+              <span x-show="t.hint" class="text-xs text-gray-500" x-text="t.hint"></span>
+            </span>
+          </button>
+        </template>
+      </div>
+    </template>
+  {% endcall %}
+{% endmacro %}
+
+{% block body_class %}overflow-y-scroll min-h-screen bg-gray-100{% endblock body_class %}
+
+{% block content %}
+{# Custom Form builder (create + edit), opened from Product › Custom Form. Questions on the left, edited in place
+   (one open at a time, drag or menu to reorder); on the right, the checkout as students see it, live.
+   The same page serves Registration, Course and Exam forms from their own places (they add a few settings). #}
+<div x-data="formBuilder()" @modal-confirmed-delete-form.window="deleteForm()" class="max-w-7xl mx-auto sm:px-6 lg:px-8 py-8 space-y-5">
+
+  <div class="px-4 sm:px-0 space-y-2">
+    <div x-show="form.type === 'product' && !isNew">
+      {{ breadcrumb({ items: [
+        { label: "Products", href: "#" },
+        { label: "NORCET-12 Regular Batch (6 months)", href: "/testpress/product_subscription_list/" | url },
+        { label: "Custom Form", href: "/testpress/product_custom_form/" | url },
+        { label: "Edit form" }
+      ] }) }}
+    </div>
+    <div x-show="isNew" x-cloak>
+      {{ breadcrumb({ items: [
+        { label: "Products", href: "#" },
+        { label: "NORCET-12 Regular Batch (6 months)", href: "/testpress/product_subscription_list/" | url },
+        { label: "Custom Form", href: "/testpress/product_custom_form/" | url },
+        { label: "New form" }
+      ] }) }}
+    </div>
+    <div x-show="form.type === 'registration'" x-cloak>
+      {{ breadcrumb({ items: [ { label: "Settings", href: "#" }, { label: "Custom Fields" } ] }) }}
+    </div>
+
+    {% set header_actions %}
+      {{ button(text="Save draft", variant="secondary", extra_attrs='@click="saveDraft()"') }}
+      {{ button(text="Publish", extra_attrs='@click="publish()"') }}
+      {% set form_menu_trigger %}
+        {{ button(variant="secondary", icon="ellipsis-vertical", extra_attrs='aria-haspopup="menu" aria-label="More form actions"') }}
+      {% endset %}
+      <span x-show="form.type === 'product' && !isNew" class="inline-flex">
+        {{ dropdown(trigger=form_menu_trigger, placement="bottom-end", width="medium", items=[
+          { label: "Duplicate form", icon: "copy", x_on: '@click="toast(\'Copy saved as \' + form.name + \' (copy)\'); open = false"' },
+          { divider: true },
+          { label: "Delete form", icon: "trash-2", variant: "danger", x_on: '@click="$dispatch(\'open-modal-delete-form\'); open = false"' }
+        ]) }}
+      </span>
+    {% endset %}
+    {# page_header markup, with the status line as its description (it changes, so it's bound) #}
+    <div class="flex flex-wrap justify-between items-center gap-4">
+      <div>
+        <h1 class="text-lg md:text-xl font-semibold text-gray-800 flex items-center" x-text="form.name || (isNew ? 'New form' : 'Untitled form')"></h1>
+        {# Status; when the form is shared, how many products use it (hover lists them), so an edit isn't mistaken as only for this product #}
+        {% set used_trigger %}<span class="cursor-default underline decoration-dotted decoration-gray-400 underline-offset-4" x-text="'Used on ' + form.usedIn.length + ' products'"></span>{% endset %}
+        {% set used_list %}<ul class="py-2.5 ps-7 pe-3 space-y-1.5 max-h-72 overflow-y-auto list-disc marker:text-gray-400"><template x-for="u in form.usedIn" :key="u"><li class="text-sm text-gray-800" x-text="u"></li></template></ul>{% endset %}
+        <p class="text-sm text-gray-500">
+          <span x-text="typeLabel() + ' · ' + (form.status === 'published' ? 'Published' : 'Draft')"></span><template x-if="form.type === 'product' && form.usedIn.length > 1"><span> · {{ popover(trigger=used_trigger, content=used_list, trigger_type="hover", placement="bottom", width="w-72") }}</span></template><span x-show="form.status === 'published'"> · Changes apply to new submissions only</span>
+        </p>
+      </div>
+      <div class="flex items-center gap-2">{{ header_actions | safe }}</div>
+    </div>
+  </div>
+
+  {# Publish blocked: ui-system alert #}
+  {% set fix_title %}<span x-text="errorCount === 1 ? '1 thing needs a fix' : errorCount + ' things need a fix'"></span>{% endset %}
+  <div x-show="errorCount" x-cloak class="px-4 sm:px-0">
+    {{ alert(variant="danger", style="left-accent", title=fix_title | safe, description="Fix what's marked in red, then publish.") }}
+  </div>
+
+  <div class="grid lg:grid-cols-5 gap-5 lg:gap-6 items-start">
+
+    {# ---------- Left: name + questions ---------- #}
+    <div class="lg:col-span-3 space-y-5 min-w-0">
+      {% call card(padding="p-5", extra_classes="rounded-none sm:rounded-xl border-x-0 sm:border-x") %}
+        <div class="space-y-4">
+          {{ input(name="form_name", label="Form name", required=true, placeholder="For example, Terms and Conditions", help_text="Only admins see this. Pick a name you'll recognise when adding this form to other products.", x_model="form.name", x_error="nameErr", extra_attrs='@input="nameErr = \'\'"') }}
+        </div>
+      {% endcall %}
+
+      <div class="space-y-3">
+        <h2 class="px-4 sm:px-0 text-base font-semibold text-gray-800">
+          Questions <span class="ms-1 text-sm font-normal text-gray-500" x-show="questions.length" x-text="questions.length"></span>
+        </h2>
+
+        {# No questions yet #}
+        <div x-show="!questions.length" x-cloak>
+          {% call card(padding="p-10", extra_classes="rounded-none sm:rounded-xl border-x-0 sm:border-x") %}
+            <div class="flex flex-col items-center text-center gap-y-1">
+              <span class="mb-2 flex justify-center items-center size-11 rounded-full bg-gray-100 text-gray-600">
+                <i data-lucide="list-plus" class="size-5"></i>
+              </span>
+              <h3 class="text-base font-medium text-gray-800">Add what students answer before they buy</h3>
+              <p class="mb-4 text-sm text-gray-500 max-w-sm">Questions you add here are asked when a student buys this product. For terms or consent, add a decision box.</p>
+              {% set add_first %}{{ button(text="Add question", icon="plus") }}{% endset %}
+              {{ type_menu(add_first, "addQuestion(t.id)") }}
+            </div>
+          {% endcall %}
+        </div>
+
+        {# Question cards #}
+        <div class="space-y-3">
+          <template x-for="(q, index) in questions" :key="q.id">
+            <div :draggable="openId !== q.id"
+                 @dragstart="dragId = q.id; $event.dataTransfer.effectAllowed = 'move'"
+                 @dragover.prevent="dragOver(q)" @drop.prevent @dragend="dragId = null"
+                 :class="[openId === q.id ? 'border-gray-200 shadow-lg' : 'border-gray-200 hover:border-gray-300 shadow-2xs', q.err ? '!border-red-500' : '', dragId === q.id ? 'opacity-50' : '']"
+                 class="bg-white border-y sm:border sm:rounded-xl transition">
+
+              {# Summary row #}
+              <div class="flex items-start gap-x-3 p-4 cursor-pointer" @click="toggle(q)">
+                <span class="hidden sm:flex shrink-0 items-center h-8 -ms-1 cursor-grab text-gray-300 hover:text-gray-500" title="Drag to reorder" aria-hidden="true">
+                  <i data-lucide="grip-vertical" class="size-4"></i>
+                </span>
+                <span class="shrink-0 flex justify-center items-center size-8 rounded-lg bg-gray-100 text-gray-600">
+                  <span class="flex" x-html="'<i data-lucide=&quot;' + typeOf(q).icon + '&quot; class=&quot;size-4&quot;></i>'"></span>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <p class="text-sm font-medium text-gray-800 line-clamp-2" :class="!q.label && openId !== q.id && 'text-gray-400 italic font-normal'"
+                     x-text="openId === q.id ? 'Question ' + (index + 1) : (q.label || 'Untitled question')"></p>
+                  <p class="mt-0.5 text-xs text-gray-500" x-text="summary(q)"></p>
+                  <p x-show="q.err" class="mt-1 text-xs text-red-600" x-text="q.err"></p>
+                </div>
+                <div class="shrink-0 -my-1" @click.stop>
+                  {% set q_menu_trigger %}
+                    {{ button(variant="ghost", size="sm", icon="ellipsis-vertical", extra_attrs='aria-haspopup="menu" aria-label="Question actions"') }}
+                  {% endset %}
+                  {{ dropdown(trigger=q_menu_trigger, placement="bottom-end", width="small", items=[
+                    { label: "Move up", icon: "arrow-up", x_on: '@click="move(index, -1); open = false" :class="index === 0 && \'opacity-50 pointer-events-none\'"' },
+                    { label: "Move down", icon: "arrow-down", x_on: '@click="move(index, 1); open = false" :class="index === questions.length - 1 && \'opacity-50 pointer-events-none\'"' },
+                    { label: "Duplicate", icon: "copy", x_on: '@click="duplicate(index); open = false"' },
+                    { divider: true },
+                    { label: "Delete", icon: "trash-2", variant: "danger", x_on: '@click="remove(index); open = false"' }
+                  ]) }}
+                </div>
+              </div>
+
+              {# Editor (open question only) #}
+              <template x-if="openId === q.id">
+                <div class="px-4 pb-5 sm:ps-[4.25rem] space-y-5" @click.stop>
+                  {% include "../includes/question_editor.html" %}
+                </div>
+              </template>
+            </div>
+          </template>
+        </div>
+
+        <div x-show="questions.length" x-cloak class="px-4 sm:px-0 flex flex-wrap items-center justify-between gap-3">
+          {% set add_more %}
+            {{ button(text="Add question", icon="plus", variant="secondary") }}
+          {% endset %}
+          {{ type_menu(add_more, "addQuestion(t.id)") }}
+        </div>
+      </div>
+    </div>
+
+    {# ---------- Right: live student preview ---------- #}
+    <div class="lg:col-span-2 lg:sticky lg:top-6 min-w-0">
+      {% include "../includes/student_preview.html" %}
+    </div>
+  </div>
+
+  {# Delete: where the form stops being asked; answers stay saved (PRD). #}
+  {% call modal(id="delete-form", title="Delete form?", size="sm", variant="danger", confirm_text="Delete", cancel_text="Cancel") %}
+    <div class="space-y-3">
+      <p class="text-gray-800"><span class="font-medium" x-text="form.name"></span> will be deleted.</p>
+      <template x-if="form.usedIn.length">
+        <div class="space-y-2">
+          <p class="text-gray-600" x-text="'Students buying ' + (form.usedIn.length === 1 ? 'this product' : 'these ' + form.usedIn.length + ' products') + ' won\'t be asked these questions:'"></p>
+          <ul class="ps-5 space-y-1 list-disc marker:text-gray-400 max-h-40 overflow-y-auto">
+            <template x-for="u in form.usedIn" :key="u"><li class="text-gray-800" x-text="u"></li></template>
+          </ul>
+        </div>
+      </template>
+      <p class="text-gray-600">Answers students already gave stay saved on their orders.</p>
+    </div>
+  {% endcall %}
+
+  {# Prototype only: dark labelled switcher, bottom right. #}
+  <div x-data="{ protoOpen: false }" class="fixed bottom-3 end-3 md:bottom-4 md:end-4 z-[60]" @click.outside="protoOpen = false" @keydown.escape.window="protoOpen = false">
+    <div x-show="protoOpen" x-transition.opacity x-cloak class="absolute bottom-full end-0 mb-2 w-72 p-1 bg-white border border-gray-200 rounded-xl shadow-lg">
+      <p class="px-2 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-gray-400">Prototype state</p>
+      <template x-for="s in states" :key="s[0]">
+        <a :href="'?state=' + s[0]" class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] hover:bg-gray-100"
+           :class="state === s[0] ? 'text-primary-700 font-medium' : 'text-gray-800'">
+          <span x-text="s[1]"></span>
+          <svg x-show="state === s[0]" class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </a>
+      </template>
+    </div>
+    <button type="button" @click="protoOpen = !protoOpen" :aria-expanded="protoOpen"
+            class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full bg-gray-900 text-white text-xs font-medium shadow-lg opacity-90 hover:opacity-100 focus:opacity-100 focus:outline-none">
+      <svg class="size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg>
+      Prototype states
+    </button>
+  </div>
+
+  {{ toast_provider() }}
+</div>
+{% endblock content %}
+
+{% block script %}
+  {% include "../../../ui-system/scripts/date_picker_script.html" %}
+  {% include "../../../ui-system/scripts/text_editor_script.html" %}
+  {% include "../../../ui-system/scripts/select_script.html" %}
+  {% include "../../../ui-system/scripts/upload_script.html" %}
+  {% include "../includes/builder_data.html" %}
+  <script>
+    function formBuilder() {
+      let uid = 1;
+      const emptyValue = (type) => (type === 8 || type === 10 ? [] : (type === 15 ? false : ""));
+      const blank = (type) => ({ id: uid++, type, label: "", help: "", required: type === 15, unique: false, hidden: false,
+        choices: CHOICE_TYPES.includes(type) ? ["Option 1", "Option 2"] : [], format: "any", pattern: "", error: "",
+        links: [], html: "", ai: false, aiPrompt: "", value: emptyValue(type), test: "", err: "" });
+      const PRODUCT_PAGE = "{{ '/testpress/product_custom_form/' | url }}";
+
+      return {
+        state: "",
+        isNew: false,
+        nameErr: "",
+        formId: null,
+        form: { name: "", type: "product", status: "draft", usedIn: [] },
+        questions: [],
+        openId: null,
+        dragId: null,
+        typeGroups: TYPE_GROUPS,
+        states: [
+          ["edit", "Edit: T&C + photo consent (Metier)"],
+          ["choices", "Edit: choice questions"],
+          ["formats", "Edit: answer format and file"],
+          ["new", "Create: new form"],
+          ["errors", "Publish with missing details"],
+          ["registration", "Same builder: Registration form"],
+        ],
+
+        init() {
+          const params = new URLSearchParams(location.search);
+          this.state = params.get("state") || "edit";
+          const formFor = { edit: 2, choices: 6, formats: 9, errors: 6, registration: 3 };
+          if (this.state === "new") {
+            this.isNew = true;
+          } else {
+            this.load(parseInt(params.get("form"), 10) || formFor[this.state] || 2);
+          }
+          const openIndex = { choices: 1, formats: 0, registration: 4 }[this.state] ?? 0;
+          if (this.questions[openIndex] && this.state !== "errors") this.openId = this.questions[openIndex].id;
+          if (this.state === "formats") this.questions[0].test = "MA20261";
+          if (this.state === "errors") {
+            this.questions[3].label = "";
+            this.questions[1].choices = [];
+            this.$nextTick(() => this.publish());
+          }
+          // Icons added or changed after load (new questions, choices, type changes) get drawn too
+          new MutationObserver(() => { clearTimeout(this._icons); this._icons = setTimeout(() => window.lucide && window.lucide.createIcons(), 20); })
+            .observe(this.$el, { childList: true, subtree: true });
+          this.$watch("questions", () => this.refreshIcons());
+          this.$watch("openId", () => this.refreshIcons());
+          this.refreshIcons();
+        },
+        load(id) {
+          const f = BUILDER_FORMS[id] || BUILDER_FORMS[2];
+          this.formId = BUILDER_FORMS[id] ? id : 2;
+          this.form = { name: f.name, type: f.type, status: f.status, usedIn: f.usedIn.slice() };
+          this.questions = f.questions.map((d) => {
+            const q = Object.assign(blank(d.type), JSON.parse(JSON.stringify(d)));
+            if (q.type === 15) q.html = this.linksToHtml(q.label, q.links);
+            return q;
+          });
+        },
+
+        // ----- labels -----
+        typeOf(q) { return FIELD_TYPES[q.type]; },
+        typesIn(g) { return TYPE_ORDER.filter((id) => FIELD_TYPES[id].group === g).map((id) => Object.assign({ id }, FIELD_TYPES[id])); },
+        isChoice(q) { return CHOICE_TYPES.includes(q.type); },
+        canBeUnique(q) { return UNIQUE_TYPES.includes(q.type); },
+        summary(q) {
+          const bits = [this.typeOf(q).label];
+          if (this.isChoice(q)) bits.push(q.choices.length + (q.choices.length === 1 ? " choice" : " choices"));
+          if (q.required) bits.push("Required");
+          if (q.unique && this.canBeUnique(q)) bits.push("Unique");
+          if (this.form.type === "registration" && q.hidden) bits.push("Admins only");
+          return bits.join(" · ");
+        },
+        typeLabel() { return { product: "Product form", registration: "Registration form" }[this.form.type]; },
+        get errorCount() { return this.questions.filter((q) => q.err).length + (this.nameErr ? 1 : 0); },
+
+        // ----- editing -----
+        toggle(q) { this.openId = this.openId === q.id ? null : q.id; },
+        addQuestion(type) {
+          const q = blank(type);
+          const at = this.questions.findIndex((x) => x.id === this.openId);
+          this.questions.splice(at === -1 ? this.questions.length : at + 1, 0, q);
+          this.openId = q.id;
+          this.$nextTick(() => { const el = document.querySelector("[data-question-label], .ui-text-editor"); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); if (el.focus && el.matches("textarea")) el.focus(); } });
+        },
+        changeType(q, type) {
+          if (type === 15 && q.type !== 15) q.html = this.esc(q.label);
+          q.type = type;
+          if (CHOICE_TYPES.includes(type) && !q.choices.length) q.choices = ["Option 1", "Option 2"];
+          q.value = emptyValue(type);
+          if (q.err) this.check(q);
+        },
+        move(index, step) {
+          const to = index + step;
+          if (to < 0 || to >= this.questions.length) return;
+          const [q] = this.questions.splice(index, 1);
+          this.questions.splice(to, 0, q);
+        },
+        dragOver(target) {
+          if (!this.dragId || this.dragId === target.id) return;
+          const from = this.questions.findIndex((x) => x.id === this.dragId);
+          const to = this.questions.findIndex((x) => x.id === target.id);
+          const [q] = this.questions.splice(from, 1);
+          this.questions.splice(to, 0, q);
+        },
+        duplicate(index) {
+          const copy = Object.assign(JSON.parse(JSON.stringify(this.questions[index])), { id: uid++ });
+          this.questions.splice(index + 1, 0, copy);
+          this.openId = copy.id;
+        },
+        remove(index) {
+          const [q] = this.questions.splice(index, 1);
+          if (this.openId === q.id) this.openId = null;
+          this.toast("Question deleted");
+        },
+        addChoice(q) {
+          q.choices.push("");
+          this.$nextTick(() => { const all = document.querySelectorAll("[data-choice-input]"); if (all.length) all[all.length - 1].focus(); });
+        },
+        setFormat(q, key) {
+          q.format = key;
+          if (key !== "custom") { q.pattern = FORMAT_PATTERNS[key]; q.error = FORMAT_ERRORS[key] || ""; }
+        },
+        patternOf(q) { return q.type === 5 && q.format !== "any" ? (q.format === "custom" ? q.pattern : FORMAT_PATTERNS[q.format]) : ""; },
+        matches(q, value) {
+          const p = this.patternOf(q);
+          if (!p || !value) return true;
+          try { return new RegExp(p).test(value); } catch (e) { return true; }
+        },
+        patternBroken(q) {
+          if (q.format !== "custom" || !q.pattern) return false;
+          try { new RegExp(q.pattern); return false; } catch (e) { return true; }
+        },
+
+        // ----- preview -----
+        esc(text) { return String(text || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); },
+        // Tick boxes keep the editor's HTML (with links); other questions are plain text
+        labelHtml(q) { return q.type === 15 && q.html ? q.html : this.esc(q.label || "Untitled question"); },
+        // Sample data lists links separately; turn them into the editor's HTML
+        linksToHtml(label, links) {
+          let html = this.esc(label);
+          (links || []).forEach((l) => { html = html.replace(this.esc(l.text), '<a href="' + this.esc(l.url) + '" target="_blank" rel="noopener" class="text-primary-600 underline underline-offset-2 hover:text-primary-700 dark:text-primary-500">' + this.esc(l.text) + "</a>"); });
+          return html;
+        },
+        get previewQuestions() { return this.questions.filter((q) => !(this.form.type === "registration" && q.hidden)); },
+        answered(q) {
+          if (q.type === 15) return q.value === true;
+          if (Array.isArray(q.value)) return q.value.length > 0;
+          return String(q.value).trim() !== "" && this.matches(q, q.value);
+        },
+        // Only tick boxes: the product page shows them above Buy now; any other question: in a window on Buy now.
+        get tickOnly() { return this.previewQuestions.every((q) => q.type === 15); },
+        get missing() { return this.previewQuestions.filter((q) => q.required && !this.answered(q)).length; },
+        // Anything filled in the preview (so "Clear answers" only shows when there's something to clear)
+        get hasAnswers() { return this.previewQuestions.some((q) => (Array.isArray(q.value) ? q.value.length : q.value)); },
+        resetPreview() { this.questions.forEach((q) => (q.value = emptyValue(q.type))); },
+
+        // ----- save -----
+        check(q) {
+          q.err = !q.label.trim() ? "Add the question." : (this.isChoice(q) && !q.choices.filter((c) => c.trim()).length ? "Add at least one choice." : (this.patternBroken(q) ? "The pattern isn't valid." : ""));
+          return !q.err;
+        },
+        publish() {
+          this.nameErr = this.form.name.trim() ? "" : "Name the form before publishing. Admins pick forms by this name.";
+          if (!this.questions.length) { this.toast("Add a question before publishing", "error"); if (this.nameErr) window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+          const bad = this.questions.filter((q) => !this.check(q));
+          if (bad.length || this.nameErr) { this.openId = null; window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+          if (this.isNew || this.form.type === "product") {
+            // Prototype handoff: the product page shows the form as just published
+            sessionStorage.setItem("cf-published", JSON.stringify({ id: this.formId || Date.now(), name: this.form.name.trim(),
+              usedIn: this.form.usedIn.filter((p) => p !== THIS_PRODUCT),
+              questions: this.questions.map((q) => ({ icon: this.typeOf(q).icon, type: this.typeOf(q).label, required: q.required, html: this.labelHtml(q), choices: q.choices.filter(Boolean) })) }));
+            const msg = this.isNew ? this.form.name.trim() + " published and added to this product" : "Published. New purchases will ask these questions.";
+            location.href = PRODUCT_PAGE + "?state=published&toast=" + encodeURIComponent(msg);
+            return;
+          }
+          this.form.status = "published";
+          this.toast("Form published");
+        },
+        saveDraft() { this.toast("Draft saved"); },
+        deleteForm() { location.href = PRODUCT_PAGE + "?state=empty&toast=" + encodeURIComponent(this.form.name + " deleted"); },
+
+        refreshIcons() { this.$nextTick(() => window.lucide && window.lucide.createIcons()); },
+        toast(message, variant) { this.$dispatch("toast", { title: message, variant: variant || "success" }); },
+      };
+    }
+  </script>
+{% endblock script %}

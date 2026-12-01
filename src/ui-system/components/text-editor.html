@@ -1,0 +1,40 @@
+{# Text editor — Trix (Basecamp's editor) without a toolbar: it looks like the ui-system textarea.
+   Links: select words and a small floating popover (Preline popover style) opens under them with a URL box,
+   Link and, for an existing link, Unlink. Clicking inside a link reopens it to edit. No extra button to click.
+   Needs ui-system/scripts/text_editor_script.html on the page.
+
+   name, id, label, placeholder, required — as on the textarea macro
+   help_text    — shown under the field; defaults to the linking hint
+   single_line  — Enter doesn't start a new line (for labels and questions)
+   x_content    — Alpine expression with the starting HTML (or plain text)
+   On every edit it dispatches "editor-change" with { html, text }; listen with extra_attrs, e.g.
+   extra_attrs='@editor-change="q.html = $event.detail.html; q.label = $event.detail.text"'. #}
+{% macro text_editor(name, id="", label="", placeholder="", required=false, help_text="Select words to add a link.", single_line=false, x_content="''", extra_attrs="") %}
+{% set element_id = id if id else name %}
+<div class="w-full" x-data="uiTextEditor({ content: {{ x_content }}, placeholder: '{{ placeholder }}', singleLine: {{ 'true' if single_line else 'false' }} })" {{ extra_attrs | safe }}
+     @keydown.escape="closeLink()" @click.outside="closeLink()">
+  {% if label %}
+    <label class="block mb-2 text-sm font-medium text-gray-800 dark:text-neutral-200" @click="focus()">
+      {{ label }}{% if required %} <span class="text-red-500">*</span>{% endif %}
+    </label>
+  {% endif %}
+
+  <div class="relative">
+    {# Trix editor goes here, in a textarea-looking box #}
+    <div x-ref="mount" class="ui-trix bg-white border border-gray-200 rounded-lg focus-within:border-primary-700 focus-within:ring-1 focus-within:ring-primary-700 dark:bg-neutral-800 dark:border-neutral-700 dark:focus-within:border-primary-600 dark:focus-within:ring-primary-600"></div>
+
+    {# Link popover, under the selected words #}
+    <div x-show="link.open" x-cloak x-transition.opacity.duration.100ms :style="'top:' + link.top + 'px;left:' + link.left + 'px'"
+         class="absolute z-20 w-80 max-w-[calc(100vw-2rem)] p-2 bg-white border border-gray-200 rounded-xl shadow-md dark:bg-neutral-800 dark:border-neutral-700" role="dialog" aria-label="Add link">
+      <div class="flex items-center gap-x-2">
+        <input type="url" x-ref="url" x-model="link.url" @keydown.enter.prevent="applyLink()" placeholder="Paste a link, e.g. https://…" aria-label="Link address"
+               class="py-1.5 px-3 block w-full bg-white border border-gray-200 rounded-lg text-sm text-gray-800 placeholder:text-gray-400 focus:border-primary-600 focus:ring-primary-600 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-200">
+        <button type="button" @click="applyLink()" class="shrink-0 py-1.5 px-2.5 inline-flex items-center text-[13px] font-medium rounded-lg border border-transparent bg-primary-600 text-white hover:bg-primary-700 focus:outline-hidden focus:bg-primary-700">Link</button>
+        <button type="button" x-show="link.editing" @click="removeLink()" class="shrink-0 py-1.5 px-2.5 inline-flex items-center text-[13px] font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-2xs hover:bg-gray-50 focus:outline-hidden focus:bg-gray-50 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-300">Unlink</button>
+      </div>
+    </div>
+  </div>
+
+  {% if help_text %}<p class="mt-1.5 text-xs text-gray-500 dark:text-neutral-400">{{ help_text }}</p>{% endif %}
+</div>
+{% endmacro %}
