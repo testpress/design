@@ -23,9 +23,10 @@ date: 2026-11-30
 
 {% block content %}
 {# Product › Custom Form (Product Purchase Custom Form, PR 3). Where admins find the feature: a product sidebar item
-   next to Benefits. With no form: an empty state to create one or reuse one. With a form: what students are asked
-   before payment, with Edit / Change / Remove. One form can be shared by many products, so it says where else it's used. #}
-<div x-data="productCustomForm()" @modal-confirmed-pick-form.window="confirmPick()"
+   next to Benefits. Each product has its own form (no reuse across products, per Shantanu 2026-12-01).
+   With no form: an empty state to create one. With a form: what students are asked before payment, with
+   Preview / Edit / Delete. #}
+<div x-data="productCustomForm()" @modal-confirmed-delete-form.window="deleteForm()"
      class="max-w-7xl mx-auto xl:px-8 py-8 lg:grid lg:grid-cols-12 lg:gap-x-5">
 
   {% set active_nav = "custom_form" %}
@@ -46,28 +47,14 @@ date: 2026-11-30
 
     {# ---------- No form on this product ---------- #}
     <div x-show="!attached" x-cloak>
-      <div x-show="hasForms">
-        {{ empty_state(
-          title="Ask students before they pay",
-          description="Make students accept your Terms and Conditions or answer a few questions before payment. Their answers are saved on the order.",
-          icon="clipboard-check",
-          primary_action_text="Create form",
-          primary_action_icon="plus",
-          primary_action_href=builder_url ~ "?state=new",
-          secondary_action_text="Use an existing form",
-          secondary_action_attrs='@click="openPicker()"'
-        ) }}
-      </div>
-      <div x-show="!hasForms">
-        {{ empty_state(
-          title="Ask students before they pay",
-          description="Make students accept your Terms and Conditions or answer a few questions before payment. Their answers are saved on the order.",
-          icon="clipboard-check",
-          primary_action_text="Create form",
-          primary_action_icon="plus",
-          primary_action_href=builder_url ~ "?state=new"
-        ) }}
-      </div>
+      {{ empty_state(
+        title="Ask students before they pay",
+        description="Make students accept your Terms and Conditions or answer a few questions before payment. Their answers are saved on the order.",
+        icon="clipboard-check",
+        primary_action_text="Create form",
+        primary_action_icon="plus",
+        primary_action_href=builder_url ~ "?state=new"
+      ) }}
     </div>
 
     {# ---------- Form attached ---------- #}
@@ -76,24 +63,7 @@ date: 2026-11-30
         {% call card(padding="p-0") %}
           <div class="px-5 py-4 flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">
-              <h3 class="text-base font-semibold text-gray-800" x-text="attached.name"></h3>
-              <p class="text-sm text-gray-500">
-                <span x-text="count(attached.questions.length, 'question')"></span>
-                <template x-if="others(attached).length">
-                  <span>
-                    <span aria-hidden="true">·</span>
-                    {% set others_trigger %}
-                      <span class="cursor-default underline decoration-dotted decoration-gray-400 underline-offset-4" x-text="'Also asked on ' + count(others(attached).length, 'other product')"></span>
-                    {% endset %}
-                    {% set others_list %}
-                      <ul class="py-2.5 ps-7 pe-3 space-y-1.5 max-h-72 overflow-y-auto list-disc marker:text-gray-400">
-                        <template x-for="p in others(attached)" :key="p"><li class="text-sm text-gray-800" x-text="p"></li></template>
-                      </ul>
-                    {% endset %}
-                    {{ popover(trigger=others_trigger, content=others_list, trigger_type="hover", placement="bottom", width="w-72") }}
-                  </span>
-                </template>
-              </p>
+              <h3 class="text-base font-semibold text-gray-800" x-text="count((attached?.questions || []).length, 'question')"></h3>
             </div>
             <div class="flex items-center gap-2">
               {{ button(text="Preview", icon="eye", variant="secondary", extra_attrs='@click="openPreview()"') }}
@@ -101,17 +71,15 @@ date: 2026-11-30
               {% set menu_trigger %}
                 {{ button(variant="secondary", icon="ellipsis-vertical", extra_attrs='aria-haspopup="menu" aria-label="More actions"') }}
               {% endset %}
-              {{ dropdown(trigger=menu_trigger, placement="bottom-end", width="w-56", items=[
-                { label: "Change form", icon: "replace", x_on: '@click="openPicker(); open = false"' },
-                { divider: true },
-                { label: "Remove from this product", icon: "circle-minus", variant: "danger", x_on: '@click="remove(); open = false"' }
+              {{ dropdown(trigger=menu_trigger, placement="bottom-end", width="w-48", items=[
+                { label: "Delete form", icon: "trash-2", variant: "danger", x_on: '@click="$dispatch(\'open-modal-delete-form\'); open = false"' }
               ]) }}
             </div>
           </div>
 
           {# What students are asked, in order. Spacing between questions, no divider lines. #}
           <ol class="px-5 pb-5 space-y-4">
-            <template x-for="(q, i) in attached.questions" :key="i">
+            <template x-for="(q, i) in (attached?.questions || [])" :key="i">
               <li class="flex items-center gap-x-3">
                 <span class="shrink-0 flex justify-center items-center size-8 rounded-lg bg-gray-100 text-gray-600">
                   <i :data-lucide="q.icon" class="size-4"></i>
@@ -133,28 +101,11 @@ date: 2026-11-30
     </template>
   </main>
 
-  {# ---------- Use an existing form / Change form ---------- #}
-  {% call modal(id="pick-form", title="Choose a form", confirm_text="Use this form", cancel_text="Cancel") %}
-    <div class="space-y-3 -mx-1">
-      <div class="relative px-1">
-        <i data-lucide="search" class="absolute start-4 top-1/2 -translate-y-1/2 size-4 text-gray-400 pointer-events-none"></i>
-        <input type="text" x-model="pickSearch" placeholder="Search forms" aria-label="Search forms"
-               class="py-2 ps-9 pe-3 block w-full bg-gray-100 border-transparent rounded-lg text-sm text-gray-800 placeholder:text-gray-500 focus:bg-white focus:border-primary-600 focus:ring-primary-600">
-      </div>
-      <div class="max-h-80 overflow-y-auto space-y-0.5" role="radiogroup" aria-label="Forms">
-        <template x-for="f in pickList" :key="f.id">
-          <button type="button" role="radio" :aria-checked="picked === f.id" @click="picked = f.id"
-                  :class="picked === f.id ? 'bg-gray-100' : 'hover:bg-gray-50'"
-                  class="w-full flex items-start gap-x-3 py-2.5 px-3 rounded-lg text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600">
-            <span class="min-w-0 flex-1">
-              <span class="block text-sm font-medium text-gray-800" x-text="f.name"></span>
-              <span class="block mt-0.5 text-xs text-gray-500" x-text="count(f.questions.length, 'question') + ' · ' + (f.usedIn.length ? 'Used on ' + count(f.usedIn.length, 'product') : 'Not used yet')"></span>
-            </span>
-            <i x-show="picked === f.id" data-lucide="check" class="shrink-0 size-4 mt-0.5 text-primary-600"></i>
-          </button>
-        </template>
-        <p x-show="!pickList.length" class="py-6 text-center text-sm text-gray-500">No form matches this search.</p>
-      </div>
+  {# ---------- Delete form ---------- #}
+  {% call modal(id="delete-form", title="Delete form?", size="sm", variant="danger", confirm_text="Delete", cancel_text="Cancel") %}
+    <div class="space-y-3">
+      <p class="text-gray-800">This form and its questions will be deleted.</p>
+      <p class="text-gray-600">Students won't be asked these questions when they buy this product. Answers already given stay saved on their orders.</p>
     </div>
   {% endcall %}
 
@@ -174,7 +125,7 @@ date: 2026-11-30
                 <p class="mt-1 font-semibold text-3xl text-gray-900">₹12,000</p>
               </div>
               <div class="space-y-3">
-                <template x-for="(q, i) in attached.questions" :key="i">
+                <template x-for="(q, i) in (attached?.questions || [])" :key="i">
                   <label class="flex gap-x-3 text-sm/6 font-medium text-gray-800 cursor-pointer">
                     <input type="checkbox" x-model="answers[i]" class="shrink-0 mt-1 size-4 bg-transparent border-gray-300 rounded-sm shadow-2xs text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600">
                     <span><span class="[&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
@@ -191,7 +142,7 @@ date: 2026-11-30
           <div class="max-w-md mx-auto bg-white border border-gray-200 rounded-xl shadow-sm">
             <p class="py-3 px-4 border-b border-gray-200 text-sm font-semibold text-gray-800">Buy NORCET-12 Regular Batch (6 months)</p>
             <div class="p-5 flex flex-col gap-6">
-              <template x-for="(q, i) in attached.questions" :key="i">
+              <template x-for="(q, i) in (attached?.questions || [])" :key="i">
                 <div x-show="q.type !== 'Decision box'" class="space-y-2">
                   <p class="text-sm font-medium text-gray-800"><span class="[&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></p>
                   <template x-if="q.type === 'Short answer'">
@@ -221,8 +172,8 @@ date: 2026-11-30
                   </template>
                 </div>
               </template>
-              <div x-show="attached.questions.some((q) => q.type === 'Decision box')" class="flex flex-col gap-3">
-                <template x-for="(q, i) in attached.questions" :key="'t' + i">
+              <div x-show="(attached?.questions || []).some((q) => q.type === 'Decision box')" class="flex flex-col gap-3">
+                <template x-for="(q, i) in (attached?.questions || [])" :key="'t' + i">
                   <label x-show="q.type === 'Decision box'" class="flex gap-x-3 text-sm/6 font-medium text-gray-800 cursor-pointer">
                     <input type="checkbox" x-model="answers[i]" class="shrink-0 mt-1 size-4 bg-transparent border-gray-300 rounded-sm shadow-2xs text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600">
                     <span><span class="[&_a]:text-primary-600 [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-primary-700" x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
@@ -267,30 +218,16 @@ date: 2026-11-30
   const TC = 'I have read and agree to the <a href="https://metieracademy.in/terms-conditions/" target="_blank" rel="noopener" class="text-primary-600 underline underline-offset-2 hover:text-primary-700">Terms and Conditions</a>.';
   const consent = (html) => ({ icon: "square-check-big", type: "Decision box", required: true, html });
   const PRODUCT_FORMS = [
-    { id: 2, name: "Regular Batch consent", usedIn: [THIS_PRODUCT, "NORCET-12 Regular Batch (4 months)"], questions: [
+    { id: 2, name: "Regular Batch consent", questions: [
       consent(TC),
       consent("I agree to give my photograph to Metier Academy only, for achiever and result publicity after my selection, and not to any other coaching institute."),
     ] },
-    { id: 1, name: "Terms and Conditions", usedIn: ["NORCET-12 Crash Course", "AIIMS NORCET Test Series", "RRB Staff Nurse Full Course", "ESIC Nursing Officer Course", "NORCET Daily Mini Tests", "Nursing Officer Revision Batch", "DSSSB Nursing Course", "NORCET Previous Year Papers", "Offline Batch – Puducherry", "Offline Batch – Nagercoil", "NORCET-12 Regular Batch (4 months)"], questions: [consent(TC)] },
-    { id: 18, name: "Installment agreement", usedIn: ["NORCET-12 Regular Batch (4 months)", "Offline Batch – Puducherry", "RRB Staff Nurse Full Course"], questions: [
-      consent("I agree to pay every installment before its due date."),
-      consent("I understand my access pauses if an installment is late."),
-    ] },
-    { id: 14, name: "Refund policy acknowledgement", usedIn: ["NORCET-12 Crash Course", "AIIMS NORCET Test Series", "DSSSB Nursing Course"], questions: [
-      consent("I understand that fees are refundable only within 7 days of purchase."),
-    ] },
-    { id: 6, name: "Hostel and transport details", usedIn: ["Offline Batch – Puducherry"], questions: [
+    { id: 6, name: "Hostel and transport details", questions: [
       { icon: "circle-dot", type: "Single choice", required: true, html: "Do you need hostel?", choices: ["Yes", "No"] },
       { icon: "chevron-down-circle", type: "Dropdown", required: false, html: "Room preference", choices: ["Single", "Double sharing", "Triple sharing"] },
       { icon: "circle-dot", type: "Single choice", required: true, html: "Do you need college bus?", choices: ["Yes", "No"] },
       { icon: "text-cursor-input", type: "Short answer", required: false, html: "Pickup point" },
       { icon: "text-cursor-input", type: "Short answer", required: true, html: "Guardian's phone number" },
-    ] },
-    { id: 16, name: "Test series terms", usedIn: ["AIIMS NORCET Test Series", "NORCET Daily Mini Tests"], questions: [consent("I agree not to share or record test questions.")] },
-    { id: 9, name: "Scholarship declaration", usedIn: [], questions: [
-      { icon: "text-cursor-input", type: "Short answer", required: true, html: "Family annual income" },
-      { icon: "paperclip", type: "File upload", required: true, html: "Income certificate" },
-      consent("I declare that the details given are true."),
     ] },
   ];
 
@@ -299,24 +236,18 @@ date: 2026-11-30
       state: "",
       forms: [],
       attached: null,
-      hasForms: true,
-      picked: null,
-      pickSearch: "",
       answers: [],
       states: [
         ["empty", "No form yet (default)"],
         ["attached", "Form attached (Metier consent)"],
-        ["first", "No form, first form ever"],
         ["preview", "Student preview: tick boxes"],
         ["preview-questions", "Student preview: form with questions"],
-        ["pick", "Use an existing form"],
-        ["change", "Change form"],
       ],
 
       init() {
         this.state = new URLSearchParams(location.search).get("state") || "empty"; // opens on the empty state so reviewers can try creating or choosing a form
-        this.forms = PRODUCT_FORMS.map((f) => Object.assign({}, f, { usedIn: f.usedIn.filter((p) => p !== THIS_PRODUCT) }));
-        if (["attached", "change", "preview"].includes(this.state)) this.attach(2);
+        this.forms = PRODUCT_FORMS.map((f) => Object.assign({}, f));
+        if (["attached", "preview"].includes(this.state)) this.attach(2);
         if (this.state === "preview-questions") this.attach(6);
         // Prototype handoff from the form builder: show the form as just published
         if (this.state === "published") {
@@ -328,21 +259,13 @@ date: 2026-11-30
           } else this.attach(2);
         }
         if (this.state.startsWith("preview")) this.$nextTick(() => setTimeout(() => this.openPreview(), 100));
-        if (this.state === "first") this.hasForms = false;
-        if (this.state === "pick" || this.state === "change") this.$nextTick(() => setTimeout(() => this.openPicker(), 100));
         const message = new URLSearchParams(location.search).get("toast");
         if (message) this.$nextTick(() => setTimeout(() => this.toast(message), 300));
         this.$watch("attached", () => this.refreshIcons());
-        this.$watch("pickSearch", () => this.refreshIcons());
         this.refreshIcons();
       },
 
       count(n, word) { return n + " " + word + (n === 1 ? "" : "s"); },
-      others(f) { return f.usedIn; },
-      get pickList() {
-        const q = this.pickSearch.trim().toLowerCase();
-        return this.forms.filter((f) => f.name.toLowerCase().includes(q));
-      },
 
       openPreview() {
         this.answers = this.attached.questions.map((q) => (q.type === "Decision box" ? false : ""));
@@ -356,22 +279,9 @@ date: 2026-11-30
         return this.attached.questions.filter((q, i) => q.required && !this.answers[i]).length;
       },
       attach(id) { this.attached = this.forms.find((f) => f.id === id); },
-      openPicker() {
-        this.pickSearch = "";
-        this.picked = this.attached ? this.attached.id : null;
-        this.$dispatch("open-modal-pick-form");
-        this.refreshIcons();
-      },
-      confirmPick() {
-        if (!this.picked) return;
-        const changed = this.attached && this.attached.id !== this.picked;
-        this.attach(this.picked);
-        this.toast(changed ? "Form changed. New purchases will ask " + this.attached.name + "." : this.attached.name + " added to this product");
-      },
-      remove() {
-        const name = this.attached.name;
+      deleteForm() {
         this.attached = null;
-        this.toast(name + " removed. Students won't be asked these questions.");
+        this.toast("Form deleted. Students won't be asked these questions.");
       },
 
       refreshIcons() { this.$nextTick(() => window.lucide && window.lucide.createIcons()); },
