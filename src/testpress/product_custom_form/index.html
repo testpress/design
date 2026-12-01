@@ -1,0 +1,371 @@
+---
+title: Product Custom Form
+tags: testpress
+date: 2026-11-30
+---
+
+{% extends "layouts/admin_base.html" %}
+
+{% from "../../ui-system/components/breadcrumbs.html" import breadcrumb %}
+{% from "../../ui-system/components/page-header.html" import page_header %}
+{% from "../../ui-system/components/button.html" import button %}
+{% from "../../ui-system/components/card.html" import card %}
+{% from "../../ui-system/components/dropdown.html" import dropdown %}
+{% from "../../ui-system/components/popover.html" import popover %}
+{% from "../../ui-system/components/empty-state.html" import empty_state %}
+{% from "../../ui-system/components/modal.html" import modal %}
+{% from "../../ui-system/components/toast.html" import toast_provider %}
+{% from "../../ui-system/components/input.html" import input %}
+
+{% block body_class %}overflow-y-scroll min-h-screen bg-gray-100{% endblock body_class %}
+
+{% block content %}
+{# Product › Custom Form (Product Purchase Custom Form, PR 3). Where admins find the feature: a product sidebar item
+   next to Benefits. With no form: an empty state to create one or reuse one. With a form: what students are asked
+   before payment, with Edit / Change / Remove. One form can be shared by many products, so it says where else it's used. #}
+<div x-data="productCustomForm()" @modal-confirmed-pick-form.window="confirmPick()"
+     class="max-w-7xl mx-auto xl:px-8 py-8 lg:grid lg:grid-cols-12 lg:gap-x-5">
+
+  {% set active_nav = "custom_form" %}
+  {% include "../product_subscription_list/includes/side_bar.html" %}
+
+  <main class="space-y-5 px-4 sm:px-6 lg:px-0 lg:col-span-9 pb-28">
+    <div class="space-y-2">
+      {{ breadcrumb({ items: [
+        { label: "Products", href: "#" },
+        { label: "NORCET-12 Regular Batch (6 months)", href: "/testpress/product_subscription_list/" | url },
+        { label: "Custom Form" }
+      ] }) }}
+      {{ page_header(
+        title="Custom Form",
+        description="Questions students answer before they pay for this product."
+      ) }}
+    </div>
+
+    {# ---------- No form on this product ---------- #}
+    <div x-show="!attached" x-cloak>
+      <div x-show="hasForms">
+        {{ empty_state(
+          title="Ask students before they pay",
+          description="Make students accept your Terms and Conditions or answer a few questions before payment. Their answers are saved on the order.",
+          icon="clipboard-check",
+          primary_action_text="Create form",
+          primary_action_icon="plus",
+          primary_action_attrs='@click="toast(\'Creating a form opens the form builder, the next screen to design\')"',
+          secondary_action_text="Use an existing form",
+          secondary_action_attrs='@click="openPicker()"'
+        ) }}
+      </div>
+      <div x-show="!hasForms">
+        {{ empty_state(
+          title="Ask students before they pay",
+          description="Make students accept your Terms and Conditions or answer a few questions before payment. Their answers are saved on the order.",
+          icon="clipboard-check",
+          primary_action_text="Create form",
+          primary_action_icon="plus",
+          primary_action_attrs='@click="toast(\'Creating a form opens the form builder, the next screen to design\')"'
+        ) }}
+      </div>
+    </div>
+
+    {# ---------- Form attached ---------- #}
+    <template x-if="attached">
+      <div>
+        {% call card(padding="p-0") %}
+          <div class="px-5 py-4 flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 space-y-1">
+              <h3 class="text-base font-semibold text-gray-800" x-text="attached.name"></h3>
+              <p class="text-sm text-gray-500">
+                <span x-text="count(attached.questions.length, 'question')"></span>
+                <template x-if="others(attached).length">
+                  <span>
+                    <span aria-hidden="true">·</span>
+                    {% set others_trigger %}
+                      <span class="cursor-default underline decoration-dotted decoration-gray-400 underline-offset-4" x-text="'Also asked on ' + count(others(attached).length, 'other product')"></span>
+                    {% endset %}
+                    {% set others_list %}
+                      <ul class="py-2.5 ps-7 pe-3 space-y-1.5 max-h-72 overflow-y-auto list-disc marker:text-gray-400">
+                        <template x-for="p in others(attached)" :key="p"><li class="text-sm text-gray-800" x-text="p"></li></template>
+                      </ul>
+                    {% endset %}
+                    {{ popover(trigger=others_trigger, content=others_list, trigger_type="hover", placement="bottom", width="w-72") }}
+                  </span>
+                </template>
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              {{ button(text="Preview", icon="eye", variant="secondary", extra_attrs='@click="openPreview()"') }}
+              {{ button(text="Edit form", icon="pencil", variant="secondary", extra_attrs='@click="toast(\'Editing opens the form builder, the next screen to design\')"') }}
+              {% set menu_trigger %}
+                {{ button(variant="secondary", icon="ellipsis-vertical", extra_attrs='aria-haspopup="menu" aria-label="More actions"') }}
+              {% endset %}
+              {{ dropdown(trigger=menu_trigger, placement="bottom-end", width="w-56", items=[
+                { label: "Change form", icon: "replace", x_on: '@click="openPicker(); open = false"' },
+                { divider: true },
+                { label: "Remove from this product", icon: "circle-minus", variant: "danger", x_on: '@click="remove(); open = false"' }
+              ]) }}
+            </div>
+          </div>
+
+          {# What students are asked, in order. Spacing between questions, no divider lines. #}
+          <ol class="px-5 pb-5 space-y-4">
+            <template x-for="(q, i) in attached.questions" :key="i">
+              <li class="flex items-center gap-x-3">
+                <span class="shrink-0 flex justify-center items-center size-8 rounded-lg bg-gray-100 text-gray-600">
+                  <i :data-lucide="q.icon" class="size-4"></i>
+                </span>
+                <div class="min-w-0">
+                  <p class="text-sm text-gray-800" x-html="q.html"></p>
+                  <p class="mt-0.5 text-xs text-gray-500" x-text="q.type + (q.required ? ' · Required' : '')"></p>
+                </div>
+              </li>
+            </template>
+          </ol>
+        {% endcall %}
+
+        <p class="mt-3 px-1 flex items-center gap-x-1.5 text-xs text-gray-500">
+          <i data-lucide="info" class="shrink-0 size-3.5"></i>
+          <span x-text="(tickOnly ? 'Students tick these right above Buy now on the product page.' : 'Students answer these in a window when they tap Buy now.') + ' Each order keeps the answers and the time they were given.'"></span>
+        </p>
+      </div>
+    </template>
+  </main>
+
+  {# ---------- Use an existing form / Change form ---------- #}
+  {% call modal(id="pick-form", title="Choose a form", confirm_text="Use this form", cancel_text="Cancel") %}
+    <div class="space-y-3 -mx-1">
+      <div class="relative px-1">
+        <i data-lucide="search" class="absolute start-4 top-1/2 -translate-y-1/2 size-4 text-gray-400 pointer-events-none"></i>
+        <input type="text" x-model="pickSearch" placeholder="Search forms" aria-label="Search forms"
+               class="py-2 ps-9 pe-3 block w-full bg-gray-100 border-transparent rounded-lg text-sm text-gray-800 placeholder:text-gray-500 focus:bg-white focus:border-primary-600 focus:ring-primary-600">
+      </div>
+      <div class="max-h-80 overflow-y-auto space-y-0.5" role="radiogroup" aria-label="Forms">
+        <template x-for="f in pickList" :key="f.id">
+          <button type="button" role="radio" :aria-checked="picked === f.id" @click="picked = f.id"
+                  :class="picked === f.id ? 'bg-gray-100' : 'hover:bg-gray-50'"
+                  class="w-full flex items-start gap-x-3 py-2.5 px-3 rounded-lg text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600">
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium text-gray-800" x-text="f.name"></span>
+              <span class="block mt-0.5 text-xs text-gray-500" x-text="count(f.questions.length, 'question') + ' · ' + (f.usedIn.length ? 'Used on ' + count(f.usedIn.length, 'product') : 'Not used yet')"></span>
+            </span>
+            <i x-show="picked === f.id" data-lucide="check" class="shrink-0 size-4 mt-0.5 text-primary-600"></i>
+          </button>
+        </template>
+        <p x-show="!pickList.length" class="py-6 text-center text-sm text-gray-500">No form matches this search.</p>
+      </div>
+    </div>
+  {% endcall %}
+
+  {# ---------- Preview: what students see on the product page (same as the approved student design) ----------
+     Tick boxes only: they sit in the purchase card above Buy now, which stays off until they're ticked.
+     Any other question: Buy now opens a "Buy <product>" window with the questions, the tick boxes and Continue. #}
+  {% call modal(id="student-preview", title="Student preview", size="md", confirm_text="", cancel_text="Close") %}
+    <template x-if="attached">
+      <div class="-m-1 p-4 sm:p-6 rounded-xl bg-gray-100">
+
+        {# Tick boxes only: the purchase card #}
+        <template x-if="tickOnly">
+          <div class="max-w-sm mx-auto bg-white border border-gray-200 rounded-2xl shadow-sm">
+            <div class="p-5 space-y-5">
+              <div>
+                <p class="text-sm text-gray-500">NORCET-12 Regular Batch (6 months)</p>
+                <p class="mt-1 font-semibold text-3xl text-gray-900">₹12,000</p>
+              </div>
+              <div class="space-y-3">
+                <template x-for="(q, i) in attached.questions" :key="i">
+                  <label class="flex gap-x-3 text-sm/6 font-medium text-gray-800 cursor-pointer">
+                    <input type="checkbox" x-model="answers[i]" class="shrink-0 mt-1 size-4 bg-transparent border-gray-300 rounded-sm shadow-2xs text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600">
+                    <span><span x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
+                  </label>
+                </template>
+              </div>
+              {{ button(text="Buy now", size="lg", full_width=true, extra_attrs=':disabled="missing > 0" @click="toast(\'Preview only. No payment is made.\')"') }}
+            </div>
+          </div>
+        </template>
+
+        {# Other questions: the "Buy <product>" window #}
+        <template x-if="!tickOnly">
+          <div class="max-w-md mx-auto bg-white border border-gray-200 rounded-xl shadow-sm">
+            <p class="py-3 px-4 border-b border-gray-200 text-sm font-semibold text-gray-800">Buy NORCET-12 Regular Batch (6 months)</p>
+            <div class="p-5 flex flex-col gap-6">
+              <template x-for="(q, i) in attached.questions" :key="i">
+                <div x-show="q.type !== 'Decision box'" class="space-y-2">
+                  <p class="text-sm font-medium text-gray-800"><span x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></p>
+                  <template x-if="q.type === 'Short answer'">
+                    {{ input(name="preview_answer", x_model="answers[i]") }}
+                  </template>
+                  <template x-if="q.type === 'Single choice'">
+                    <div class="flex flex-wrap gap-x-6 gap-y-2">
+                      <template x-for="c in q.choices" :key="c">
+                        <label class="flex gap-x-2.5 text-sm text-gray-800 cursor-pointer">
+                          <input type="radio" :name="'preview-' + i" :value="c" x-model="answers[i]" class="shrink-0 mt-0.5 size-4 bg-transparent border-gray-300 rounded-full text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600"><span x-text="c"></span>
+                        </label>
+                      </template>
+                    </div>
+                  </template>
+                  <template x-if="q.type === 'Dropdown'">
+                    <select x-model="answers[i]" class="py-2 sm:py-2.5 px-3 pe-9 block w-full bg-white border border-gray-200 rounded-lg sm:text-sm text-gray-800 focus:border-primary-700 focus:ring-primary-700">
+                      <option value="">Choose one</option>
+                      <template x-for="c in q.choices" :key="c"><option :value="c" x-text="c"></option></template>
+                    </select>
+                  </template>
+                  <template x-if="q.type === 'File upload'">
+                    <label class="flex items-center gap-x-3 p-3 border border-dashed border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50">
+                      <i data-lucide="upload" class="shrink-0 size-4 text-gray-500"></i>
+                      <span class="text-sm text-gray-600" x-text="answers[i] || 'Upload a file'"></span>
+                      <input type="file" class="sr-only" @change="answers[i] = $event.target.files[0] ? $event.target.files[0].name : ''">
+                    </label>
+                  </template>
+                </div>
+              </template>
+              <div x-show="attached.questions.some((q) => q.type === 'Decision box')" class="flex flex-col gap-3">
+                <template x-for="(q, i) in attached.questions" :key="'t' + i">
+                  <label x-show="q.type === 'Decision box'" class="flex gap-x-3 text-sm/6 font-medium text-gray-800 cursor-pointer">
+                    <input type="checkbox" x-model="answers[i]" class="shrink-0 mt-1 size-4 bg-transparent border-gray-300 rounded-sm shadow-2xs text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600">
+                    <span><span x-html="q.html"></span><span x-show="q.required" class="text-red-500"> *</span></span>
+                  </label>
+                </template>
+              </div>
+              {{ button(text="Continue to payment", size="lg", full_width=true, extra_attrs=':disabled="missing > 0" @click="toast(\'Preview only. No payment is made.\')"') }}
+            </div>
+          </div>
+        </template>
+      </div>
+    </template>
+  {% endcall %}
+
+  {# Prototype only: dark labelled switcher, bottom right (as on Custom Domain). #}
+  <div x-data="{ protoOpen: false }" class="fixed bottom-3 end-3 md:bottom-4 md:end-4 z-[60]" @click.outside="protoOpen = false" @keydown.escape.window="protoOpen = false">
+    <div x-show="protoOpen" x-transition.opacity x-cloak class="absolute bottom-full end-0 mb-2 w-72 p-1 bg-white border border-gray-200 rounded-xl shadow-lg">
+      <p class="px-2 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-gray-400">Prototype state</p>
+      <template x-for="s in states" :key="s[0]">
+        <a :href="'?state=' + s[0]" class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] hover:bg-gray-100"
+           :class="state === s[0] ? 'text-primary-700 font-medium' : 'text-gray-800'">
+          <span x-text="s[1]"></span>
+          <svg x-show="state === s[0]" class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </a>
+      </template>
+    </div>
+    <button type="button" @click="protoOpen = !protoOpen" :aria-expanded="protoOpen"
+            class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full bg-gray-900 text-white text-xs font-medium shadow-lg opacity-90 hover:opacity-100 focus:opacity-100 focus:outline-none">
+      <svg class="size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg>
+      Prototype states
+    </button>
+  </div>
+
+  {{ toast_provider() }}
+</div>
+{% endblock content %}
+
+{% block script %}
+<script>
+  // Product forms of the institute (sample: a nursing exam coaching institute, as in the Metier request).
+  const THIS_PRODUCT = "NORCET-12 Regular Batch (6 months)";
+  const TC = 'I have read and agree to the <a href="https://metieracademy.in/terms-conditions/" target="_blank" rel="noopener" class="text-primary-600 underline underline-offset-2 hover:text-primary-700">Terms and Conditions</a>.';
+  const consent = (html) => ({ icon: "square-check-big", type: "Decision box", required: true, html });
+  const PRODUCT_FORMS = [
+    { id: 2, name: "Regular Batch consent", usedIn: [THIS_PRODUCT, "NORCET-12 Regular Batch (4 months)"], questions: [
+      consent(TC),
+      consent("I agree to give my photograph to Metier Academy only, for achiever and result publicity after my selection, and not to any other coaching institute."),
+    ] },
+    { id: 1, name: "Terms and Conditions", usedIn: ["NORCET-12 Crash Course", "AIIMS NORCET Test Series", "RRB Staff Nurse Full Course", "ESIC Nursing Officer Course", "NORCET Daily Mini Tests", "Nursing Officer Revision Batch", "DSSSB Nursing Course", "NORCET Previous Year Papers", "Offline Batch – Puducherry", "Offline Batch – Nagercoil", "NORCET-12 Regular Batch (4 months)"], questions: [consent(TC)] },
+    { id: 18, name: "Installment agreement", usedIn: ["NORCET-12 Regular Batch (4 months)", "Offline Batch – Puducherry", "RRB Staff Nurse Full Course"], questions: [
+      consent("I agree to pay every installment before its due date."),
+      consent("I understand my access pauses if an installment is late."),
+    ] },
+    { id: 14, name: "Refund policy acknowledgement", usedIn: ["NORCET-12 Crash Course", "AIIMS NORCET Test Series", "DSSSB Nursing Course"], questions: [
+      consent("I understand that fees are refundable only within 7 days of purchase."),
+    ] },
+    { id: 6, name: "Hostel and transport details", usedIn: ["Offline Batch – Puducherry"], questions: [
+      { icon: "circle-dot", type: "Single choice", required: true, html: "Do you need hostel?", choices: ["Yes", "No"] },
+      { icon: "chevron-down-circle", type: "Dropdown", required: false, html: "Room preference", choices: ["Single", "Double sharing", "Triple sharing"] },
+      { icon: "circle-dot", type: "Single choice", required: true, html: "Do you need college bus?", choices: ["Yes", "No"] },
+      { icon: "text-cursor-input", type: "Short answer", required: false, html: "Pickup point" },
+      { icon: "text-cursor-input", type: "Short answer", required: true, html: "Guardian's phone number" },
+    ] },
+    { id: 16, name: "Test series terms", usedIn: ["AIIMS NORCET Test Series", "NORCET Daily Mini Tests"], questions: [consent("I agree not to share or record test questions.")] },
+    { id: 9, name: "Scholarship declaration", usedIn: [], questions: [
+      { icon: "text-cursor-input", type: "Short answer", required: true, html: "Family annual income" },
+      { icon: "paperclip", type: "File upload", required: true, html: "Income certificate" },
+      consent("I declare that the details given are true."),
+    ] },
+  ];
+
+  function productCustomForm() {
+    return {
+      state: "",
+      forms: [],
+      attached: null,
+      hasForms: true,
+      picked: null,
+      pickSearch: "",
+      answers: [],
+      states: [
+        ["attached", "Form attached (Metier consent)"],
+        ["empty", "No form, institute has forms"],
+        ["first", "No form, first form ever"],
+        ["preview", "Student preview: tick boxes"],
+        ["preview-questions", "Student preview: form with questions"],
+        ["pick", "Use an existing form"],
+        ["change", "Change form"],
+      ],
+
+      init() {
+        this.state = new URLSearchParams(location.search).get("state") || "attached";
+        this.forms = PRODUCT_FORMS.map((f) => Object.assign({}, f, { usedIn: f.usedIn.filter((p) => p !== THIS_PRODUCT) }));
+        if (["attached", "change", "preview"].includes(this.state)) this.attach(2);
+        if (this.state === "preview-questions") this.attach(6);
+        if (this.state.startsWith("preview")) this.$nextTick(() => setTimeout(() => this.openPreview(), 100));
+        if (this.state === "first") this.hasForms = false;
+        if (this.state === "pick" || this.state === "change") this.$nextTick(() => setTimeout(() => this.openPicker(), 100));
+        const message = new URLSearchParams(location.search).get("toast");
+        if (message) this.$nextTick(() => setTimeout(() => this.toast(message), 300));
+        this.$watch("attached", () => this.refreshIcons());
+        this.$watch("pickSearch", () => this.refreshIcons());
+        this.refreshIcons();
+      },
+
+      count(n, word) { return n + " " + word + (n === 1 ? "" : "s"); },
+      others(f) { return f.usedIn; },
+      get pickList() {
+        const q = this.pickSearch.trim().toLowerCase();
+        return this.forms.filter((f) => f.name.toLowerCase().includes(q));
+      },
+
+      openPreview() {
+        this.answers = this.attached.questions.map((q) => (q.type === "Decision box" ? false : ""));
+        this.$dispatch("open-modal-student-preview");
+        this.refreshIcons();
+      },
+      // Only tick boxes: shown inline above Buy now. Any other question: shown in a window on Buy now.
+      get tickOnly() { return !!this.attached && this.attached.questions.every((q) => q.type === "Decision box"); },
+      get missing() {
+        if (!this.attached) return 0;
+        return this.attached.questions.filter((q, i) => q.required && !this.answers[i]).length;
+      },
+      attach(id) { this.attached = this.forms.find((f) => f.id === id); },
+      openPicker() {
+        this.pickSearch = "";
+        this.picked = this.attached ? this.attached.id : null;
+        this.$dispatch("open-modal-pick-form");
+        this.refreshIcons();
+      },
+      confirmPick() {
+        if (!this.picked) return;
+        const changed = this.attached && this.attached.id !== this.picked;
+        this.attach(this.picked);
+        this.toast(changed ? "Form changed. New purchases will ask " + this.attached.name + "." : this.attached.name + " added to this product");
+      },
+      remove() {
+        const name = this.attached.name;
+        this.attached = null;
+        this.toast(name + " removed. Students won't be asked these questions.");
+      },
+
+      refreshIcons() { this.$nextTick(() => window.lucide && window.lucide.createIcons()); },
+      toast(message) { this.$dispatch("toast", { title: message, variant: "success" }); },
+    };
+  }
+</script>
+{% endblock script %}
