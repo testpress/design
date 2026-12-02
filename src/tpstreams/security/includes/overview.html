@@ -1,0 +1,144 @@
+{% from "../../../ui-system/components/button.html" import button %}
+{% from "../../../ui-system/components/option-card.html" import option_card %}
+{% from "./apps_list.html" import apps_list %}
+{% set staff_tag = '<span class="inline-flex items-center rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium text-gray-600 ring-1 ring-inset ring-gray-200">Staff</span>' %}
+
+<div class="mt-6 grid items-start gap-6 lg:grid-cols-3">
+  <div class="space-y-6 lg:col-span-2">
+
+    {# 1. Status: are my videos protected, and how much of the library? #}
+    <section class="rounded-xl border border-gray-200 bg-white p-5" aria-labelledby="status-heading">
+      <div class="flex gap-x-4">
+        <span class="inline-flex size-10 shrink-0 items-center justify-center rounded-full"
+              :class="{ green: 'bg-green-100 text-green-700', amber: 'bg-amber-100 text-amber-700', blue: 'bg-blue-100 text-blue-700', red: 'bg-red-100 text-red-700' }[tone]">
+          <span x-show="tone === 'green'" class="contents"><i data-lucide="shield-check" class="size-5"></i></span>
+          <span x-show="tone === 'amber'" class="contents"><i data-lucide="shield-half" class="size-5"></i></span>
+          <span x-show="tone === 'blue'" class="contents"><i data-lucide="loader-circle" class="size-5 animate-spin"></i></span>
+          <span x-show="tone === 'red'" class="contents"><i data-lucide="shield-alert" class="size-5"></i></span>
+        </span>
+        <div class="min-w-0">
+          <h2 id="status-heading" class="text-base font-semibold text-gray-900" x-text="headline"></h2>
+          <p class="mt-1 text-sm text-gray-600" x-text="subline"></p>
+        </div>
+      </div>
+
+      {# Library progress #}
+      <div class="mt-5">
+        <div class="flex items-baseline justify-between gap-3 text-sm">
+          <p class="text-gray-700"><span class="font-semibold text-gray-900" x-text="n(s.protected)"></span> of <span x-text="n(s.eligible)"></span> videos protected</p>
+          <p class="font-medium text-gray-900" x-text="percent + '%'"></p>
+        </div>
+        <div class="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100" aria-label="Videos protected">
+          <div class="h-full bg-green-500 transition-all duration-500" :style="{ width: seg(s.protected) }"></div>
+          <div class="h-full bg-blue-400 animate-pulse" :style="{ width: seg(s.protecting) }"></div>
+          <div class="h-full bg-red-500" :style="{ width: seg(s.failed) }"></div>
+        </div>
+
+        {# Counts on one line. Ones that need a closer look open a drawer. #}
+        <div class="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <span class="inline-flex items-center gap-x-1.5 text-gray-600"><span class="size-2 rounded-full bg-green-500"></span>Protected <span class="font-medium text-gray-900" x-text="n(s.protected)"></span></span>
+          <span x-show="s.protecting" class="inline-flex items-center gap-x-1.5 text-gray-600"><span class="size-2 rounded-full bg-blue-400"></span>Protecting <span class="font-medium text-gray-900" x-text="n(s.protecting)"></span></span>
+          <button x-show="s.failed" type="button" @click="$dispatch('open-drawer-attention')" class="inline-flex items-center gap-x-1.5 text-red-700 hover:underline"><span class="size-2 rounded-full bg-red-500"></span>Couldn’t protect <span class="font-medium" x-text="n(s.failed)"></span></button>
+          <span x-show="waiting" class="inline-flex items-center gap-x-1.5 text-gray-600"><span class="size-2 rounded-full bg-gray-300"></span>Not protected yet <span class="font-medium text-gray-900" x-text="n(waiting)"></span></span>
+          <button type="button" @click="$dispatch('open-drawer-unsupported')" class="inline-flex items-center gap-x-1.5 text-gray-500 hover:text-gray-700 hover:underline"><span class="size-2 rounded-full border border-gray-300"></span>Can’t be protected <span class="font-medium" x-text="n(notSupportedTotal)"></span></button>
+        </div>
+
+        {# Strict clean-up runs once, right after switching #}
+        <div x-show="s.cleanup" class="mt-4 rounded-lg bg-blue-50 p-3">
+          <div class="flex items-center justify-between text-sm">
+            <p class="font-medium text-blue-900">Removing unprotected copies</p>
+            <p class="text-blue-900" x-text="s.cleanup + '%'"></p>
+          </div>
+          <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-blue-100"><div class="h-full rounded-full bg-blue-600" :style="{ width: s.cleanup + '%' }"></div></div>
+        </div>
+      </div>
+
+      {# 2. The next step: one thing to do, or a line saying there's nothing to do #}
+      <div class="mt-5 space-y-3">
+        {# Older videos not protected yet #}
+        <div x-show="state === 'turned_on'" class="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-sm font-medium text-gray-900">Protect your older videos</p>
+            <p class="mt-0.5 text-sm text-gray-600" x-show="!isStaff">Our team does this for you. Videos keep playing while we work.</p>
+            <p class="mt-0.5 text-sm text-gray-600" x-show="isStaff">Copies the files of <span x-text="n(waiting)"></span> videos. Nothing is deleted.</p>
+          </div>
+          <div class="shrink-0" x-show="!isStaff">{{ button(text="Ask us to protect them", variant="secondary", extra_attrs='@click="$dispatch(\'open-modal-request-older\')"') }}</div>
+          <div class="flex shrink-0 items-center gap-x-2" x-show="isStaff">{{ staff_tag | safe }}{{ button(text="Start protecting", extra_attrs='@click="startOlder()"') }}</div>
+        </div>
+
+        <div x-show="state === 'requested'" class="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-sm font-medium text-gray-900" x-text="isStaff ? 'The owner asked us on 2 Dec' : 'Nothing to do for now'"></p>
+            <p class="mt-0.5 text-sm text-gray-600" x-show="!isStaff">We’ll email you when your older videos are protected.</p>
+            <p class="mt-0.5 text-sm text-gray-600" x-show="isStaff">Copies the files of <span x-text="n(waiting)"></span> videos. Nothing is deleted.</p>
+          </div>
+          <div class="flex shrink-0 items-center gap-x-2" x-show="isStaff">{{ staff_tag | safe }}{{ button(text="Start protecting", extra_attrs='@click="startOlder()"') }}</div>
+        </div>
+
+        <p x-show="state === 'protecting'" class="flex items-center gap-x-2 text-sm text-gray-500">
+          <i data-lucide="mail" class="size-4"></i> You can leave this page. We’ll email you when it’s done.
+        </p>
+
+        <div x-show="state === 'failed'" class="flex flex-col gap-3 rounded-lg bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-sm font-medium text-red-900">These videos can still be downloaded</p>
+            <p class="mt-0.5 text-sm text-red-800">You can’t switch to Strict until they’re protected or removed.</p>
+          </div>
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
+            {{ button(text="View videos", variant="secondary", extra_attrs='@click="$dispatch(\'open-drawer-attention\')"') }}
+            <template x-if="isStaff"><span class="inline-flex items-center gap-x-2">{{ staff_tag | safe }}{{ button(text="Retry all", extra_attrs='@click="retryAll()"') }}</span></template>
+          </div>
+        </div>
+
+        <div x-show="state === 'ready' || (state === 'back_standard' && !dirty)" class="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-sm font-medium text-gray-900" x-text="state === 'ready' ? 'Ready for Strict?' : 'Switch to Strict again when you’re ready'"></p>
+            <p class="mt-0.5 text-sm text-gray-600">Strict removes the last unprotected copies. Viewers on older app versions will need to update.</p>
+          </div>
+          <div class="shrink-0">{{ button(text="Review Strict", variant="secondary", extra_attrs='@click="reviewStrict()"', icon="arrow-right", icon_position="right") }}</div>
+        </div>
+
+        <div x-show="state === 'strict_requested'" class="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-sm font-medium text-gray-900" x-text="isStaff ? 'Switch Northwind Media to Strict' : 'Our team will be in touch'"></p>
+            <p class="mt-0.5 text-sm text-gray-600" x-show="!isStaff">We’ll check your apps with you before switching. Nothing changes until then.</p>
+            <p class="mt-0.5 text-sm text-gray-600" x-show="isStaff">Confirm their apps are updated first.</p>
+          </div>
+          <div class="flex shrink-0 items-center gap-x-2" x-show="isStaff">{{ staff_tag | safe }}{{ button(text="Review Strict", extra_attrs='@click="reviewStrict()"') }}</div>
+        </div>
+
+        <div x-show="state === 'off_again'" class="flex flex-col gap-3 rounded-lg bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-sm font-medium text-gray-900">New uploads can be downloaded</p>
+            <p class="mt-0.5 text-sm text-gray-600">Turn protection back on to protect them.</p>
+          </div>
+          <div class="shrink-0">{{ button(text="Turn on protection", icon="shield-check", extra_attrs='@click="draft = \'standard\'; save()"') }}</div>
+        </div>
+      </div>
+
+      <p class="mt-5 text-xs text-gray-500" x-show="lastChange" x-text="lastChange"></p>
+    </section>
+
+    {# 3. Protection level: picking one raises the save bar; risky changes confirm in a dialog #}
+    <section class="rounded-xl border border-gray-200 bg-white p-5" aria-labelledby="level-heading">
+      <h2 id="level-heading" class="text-base font-semibold text-gray-900">Protection level</h2>
+      <fieldset class="mt-4 grid gap-3 sm:grid-cols-3">
+        <legend class="sr-only">Protection level</legend>
+        {{ option_card(name="level", value="off", title="Off", description="Download tools can save your videos.", x_model="draft", x_disabled="mode === 'strict'", disabled_note="Switch to Standard first") }}
+        {{ option_card(name="level", value="standard", title="Standard", description="Protected from download tools. Older app versions keep playing.", x_model="draft") }}
+        {{ option_card(name="level", value="strict", title="Strict", description="Strongest protection. Older app versions stop playing.", x_model="draft", x_disabled="!canStrict && mode !== 'strict'", disabled_note="Available once every video is protected") }}
+      </fieldset>
+      <p x-show="ownerNeedsUs && mode !== 'strict' && canStrict" class="mt-3 flex items-center gap-x-2 text-sm text-gray-500">
+        <i data-lucide="headset" class="size-4"></i> Our team turns on Strict for you. Pick it and we’ll get in touch.
+      </p>
+    </section>
+  </div>
+
+  {# 4. Apps: will changing the level affect my viewers? #}
+  <aside class="rounded-xl border border-gray-200 bg-white p-5" aria-labelledby="apps-heading">
+    <h2 id="apps-heading" class="text-base font-semibold text-gray-900">Apps that play protected videos</h2>
+    <div class="mt-4">{{ apps_list() }}</div>
+    <p class="mt-5 rounded-lg p-3 text-sm"
+       :class="mode === 'strict' ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-700'" x-text="appsNote"></p>
+  </aside>
+</div>
