@@ -301,6 +301,7 @@
                 <!-- Separator -->
 <div class="h-6 w-px bg-gray-200 lg:hidden" aria-hidden="true"></div>
                 <div class="flex flex-1 gap-x-4 self-stretch lg:gap-x-6">
+                    
                     <!-- search form -->
 <form class="relative flex flex-1" action="#" method="GET">
     <label for="search-field" class="sr-only">Search</label>
@@ -398,7 +399,8 @@
       <dd class="text-sm font-medium leading-6 text-gray-900">BKCKNXh4Q7x</dd>
     </div>
     
-<div class="flex flex-none w-full gap-x-4" x-data="assetShield">
+
+<div class="flex flex-none w-full gap-x-4" x-data="assetShield" x-show="status !== 'not_eligible'">
   <dt class="flex-none">
     <span class="sr-only">Download protection</span>
     <svg fill="none" stroke="currentColor" stroke-width="1.5" class="w-5 h-6 text-gray-400" viewBox="0 0 24 24" aria-hidden="true">
@@ -412,16 +414,16 @@
       <span x-text="v.label"></span>
     </p>
     <p class="text-gray-500" x-text="v.detail"></p>
+    <p x-show="isStaff && v.staffError" class="font-mono text-xs text-gray-500" x-text="v.staffError"></p>
 
     
-    <div x-show="isStaff && v.action" class="mt-2 flex flex-wrap items-center gap-2">
+    <div x-show="canAct" class="mt-2 flex flex-wrap items-center gap-2">
       <button type="button" @click="act()"
               class="inline-flex items-center gap-x-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 shadow-sm hover:bg-gray-50" x-text="v.action"></button>
-      <span class="inline-flex items-center rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium text-gray-600 ring-1 ring-inset ring-gray-200">Staff</span>
     </div>
-    <p x-show="isStaff && v.actionHint" class="mt-1 text-xs text-gray-500" x-text="v.actionHint"></p>
+    <p x-show="canAct && v.actionHint" class="mt-1 text-xs text-gray-500" x-text="v.actionHint"></p>
 
-    <a x-show="!isStaff" href="/tpstreams/security/?state=protecting" class="mt-1 inline-block text-xs font-medium text-primary-600 hover:underline">Download protection settings</a>
+    <a x-show="role !== 'member'" href="/tpstreams/security/?state=failed" class="mt-1 inline-block text-xs font-medium text-primary-600 hover:underline">Download protection settings</a>
   </dd>
 </div>
 
@@ -437,17 +439,16 @@
         });
       },
       get isStaff() { return this.role === 'staff'; },
+      get canAct() { return !!this.v.action && this.role !== 'member' && (!this.v.staffOnly || this.isStaff); },
       get v() {
         return {
           shielded: { label: 'Protected from downloads', detail: 'Since 12 Nov 2026', color: 'text-gray-900', dot: 'bg-green-500',
-                      action: 'Rebuild protection', actionHint: 'Use if this video stops playing. Video files aren’t touched.' },
+                      action: 'Rebuild protection', staffOnly: true, actionHint: 'Use if this video stops playing. Video files aren’t touched.' },
           shielding: { label: 'Protecting…', detail: 'Started 4 minutes ago. The video keeps playing.', color: 'text-gray-900', dot: '' },
           not_shielded: { label: 'Not protected from downloads', detail: 'Uploaded before protection was turned on.', color: 'text-gray-900', dot: 'bg-gray-300',
                           action: 'Protect now' },
-          failed: { label: 'Couldn’t protect this video', detail: 'A video file is missing from storage. Our team has been told.', color: 'text-red-700', dot: 'bg-red-500',
+          failed: { label: 'Couldn’t protect this video', detail: '', staffError: 'Missing file: 720p/video_720p_17.mp4', color: 'text-red-700', dot: 'bg-red-500',
                     action: 'Retry' },
-          excluded: { label: 'Can’t be protected', detail: 'This video has no DRM. Protection works only with DRM.', color: 'text-gray-600', dot: 'border border-gray-300' },
-          excluded_format: { label: 'Can’t be protected yet', detail: 'This video uses a newer format. Support is coming.', color: 'text-gray-600', dot: 'border border-gray-300' },
         }[this.status] || {};
       },
       act() {
@@ -5813,7 +5814,7 @@ function monthPicker() {
 </div>
 
 <script>
-  window.protoGroups = [{"name":"Download protection","key":"shield","default":"shielded","states":[["shielded","Protected"],["shielding","Protecting"],["not_shielded","Not protected"],["failed","Couldn’t protect"],["excluded","Can’t be protected (no DRM)"],["excluded_format","Can’t be protected (newer format)"]]},{"name":"Viewing as","key":"role","default":"owner","states":[["owner","Organization owner or member"],["staff","TPStreams staff"]]}];
+  window.protoGroups = [{"name":"Download protection","key":"shield","default":"shielded","states":[["shielded","Protected"],["shielding","Protecting"],["not_shielded","Not protected"],["failed","Couldn’t protect"],["not_eligible","Video without DRM (no row)"]]},{"name":"Viewing as","key":"role","default":"owner","states":[["owner","Organization owner"],["staff","TPStreams staff"],["member","Organization member"]]}];
   window.protoGet = (key) => {
     const g = window.protoGroups.find((x) => x.key === key);
     if (!g) return null;
