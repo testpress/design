@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cortex · Ask Mentor, Ask AI and MCQ on PDF lessons</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<style>
+  /* ============================================================
+     PDF lesson with the video lesson's tabs (Ask Mentor · Ask AI · MCQ).
+     Every tab body copies the Cortex widget named in its comment
+     (packages/courses/lib/widgets/lesson_detail/…), so the PDF and video
+     screens share one look. Only the container is new: a docked tab bar
+     that opens a sheet (phone) or a side panel (tablet).
+     ============================================================ */
+
+  /* ---------- Preview page (not part of the app) ---------- */
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { background:#f1f4f8; color:#0f172a; font:14px/1.5 Inter,system-ui,sans-serif; }
+  .stage { display:flex; gap:32px; justify-content:center; align-items:flex-start; padding:32px 24px 64px; }
+  .panel { width:240px; flex:none; position:sticky; top:24px; }
+  .panel h1 { font-size:18px; line-height:1.3; margin:0 0 4px; }
+  .panel h2 { font-size:12px; font-weight:600; color:#475569; margin:20px 0 8px; }
+  .panel .sub { color:#475569; font-size:13px; }
+  .seg { display:flex; flex-direction:column; gap:2px; padding:3px; background:#e2e8f0; border-radius:10px; }
+  .seg.row { flex-direction:row; }
+  .seg button { flex:1; min-height:30px; border:0; border-radius:8px; background:transparent; color:#475569; font:500 13px Inter,system-ui,sans-serif; cursor:pointer; text-align:left; padding:0 10px; }
+  .seg.row button { text-align:center; }
+  .seg button[aria-pressed=true] { background:#fff; color:#0f172a; font-weight:600; box-shadow:0 1px 2px rgba(15,23,42,.15); }
+  .seg .sep { font-size:11px; font-weight:600; color:#64748b; padding:6px 10px 2px; text-transform:uppercase; letter-spacing:.04em; }
+
+  .device { background:#0b0f19; padding:8px; border-radius:32px; box-shadow:0 20px 50px rgba(15,23,42,.25); flex:none; }
+  .statusbar { position:absolute; top:0; left:0; right:0; height:32px; display:flex; align-items:center; justify-content:space-between; padding:0 20px; background:var(--card); color:var(--textPrimary); font-size:12px; font-weight:600; z-index:6; }
+  .statusbar i { position:absolute; left:50%; top:10px; width:12px; height:12px; border-radius:50%; background:#000; transform:translateX(-50%); }
+  .sys { display:inline-flex; gap:4px; align-items:center; }
+  .sys span { display:block; width:18px; height:10px; border-radius:3px; background:currentColor; opacity:.85; }
+  .sys span:first-child { width:12px; opacity:.5; }
+  .homebar { position:absolute; left:0; right:0; bottom:0; height:16px; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:60; }
+  .homebar::after { content:""; width:110px; height:4px; border-radius:2px; background:var(--textPrimary); opacity:.5; }
+
+  /* ---------- App tokens: DesignColors.light / .dark from packages/core/lib/design/design_config.dart ----------
+     Change from the video tabs: Ask AI and MCQ used accent2 (fixed blue) next to the brand-coloured tab bar.
+     Here every interactive accent uses primary (the brand colour). Green/red stay for right/wrong only. */
+  .app[data-theme=light] {
+    /* Cortex default primary, same as the other Cortex prototypes (custom_exam_history). A build with PRIMARY_COLOR swaps these. */
+    --primary:#6366F1; --onPrimary:#fff; --primaryContainer:#E0E7FF; --onPrimaryContainer:#1E1B4B;
+    --surface:#E9EEF4; --surfaceVariant:#DEE5ED; --card:#FFFFFF; --border:#DEE5ED; --divider:#DEE5ED;
+    --success:#16A34A; --error:#EF4444; --warning:#EA580C; --accent2:#2563EB;
+    --textPrimary:#0F172A; --textSecondary:#64748B; --textTertiary:#94A3B8; --textInverse:#FFFFFF;
+    --overlay:rgba(0,0,0,.54); --shadow:rgba(0,0,0,.2);
+  }
+  .app[data-theme=dark] {
+    --primary:#818CF8; --onPrimary:#fff; --primaryContainer:#1E1B4B; --onPrimaryContainer:#E0E7FF;
+    --surface:#18181B; --surfaceVariant:#3F3F46; --card:#27272A; --border:#3F3F46; --divider:#3F3F46;
+    --success:#22C55E; --error:#F87171; --warning:#F59E0B; --accent2:#3B82F6;
+    --textPrimary:#FAFAFA; --textSecondary:#D4D4D8; --textTertiary:#A1A1AA; --textInverse:#09090B;
+    --overlay:rgba(0,0,0,.54); --shadow:rgba(0,0,0,.5);
+  }
+  .app { position:relative; overflow:hidden; border-radius:24px; background:var(--surface); color:var(--textPrimary); font-family:Inter,system-ui,Roboto,sans-serif; font-size:14px; line-height:1.4; -webkit-font-smoothing:antialiased; }
+  .app.phone { width:360px; height:800px; }
+  .app.tablet { width:1280px; height:800px; }
+  :where(.app button) { font:inherit; color:inherit; background:none; border:0; padding:0; margin:0; text-align:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .app button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+  .ico { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; display:block; flex:none; }
+  .i14 { width:14px; height:14px; } .i16 { width:16px; height:16px; } .i24 { width:24px; height:24px; } .i32 { width:32px; height:32px; } .i40 { width:40px; height:40px; } .i64 { width:64px; height:64px; stroke-width:1.5; }
+  .pressable { position:relative; overflow:hidden; }
+  .pressable::after { content:""; position:absolute; inset:0; background:currentColor; opacity:0; transition:opacity 150ms ease-out; pointer-events:none; border-radius:inherit; }
+  .pressable:active::after { opacity:.08; }
+  .iconbtn { width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex:none; }
+  .tex .katex { font-size:1.05em; }
+
+  /* AppButton: radius.button 12, min height 48 */
+  .btn { min-height:48px; padding:0 24px; border-radius:12px; font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+  .btn-primary { background:var(--primary); color:var(--onPrimary); }
+  .btn-secondary { background:var(--card); color:var(--textPrimary); border:1px solid var(--divider); }
+  .btn-success { background:var(--success); color:#fff; }
+  .btn-block { width:100%; }
+  .btn[disabled] { color:var(--textTertiary); opacity:.6; pointer-events:none; }
+
+  /* ---------- Layout ---------- */
+  .body { position:absolute; inset:32px 0 0 0; display:flex; }
+  .reader { flex:1; min-width:0; display:flex; flex-direction:column; position:relative; background:var(--card); }
+
+  /* Lesson header — LessonDetailShell: text Back, "Mark as completed", bookmark, headline title */
+  .topbar { flex:none; display:flex; align-items:center; gap:8px; height:56px; padding:0 4px 0 8px; }
+  .back { display:inline-flex; align-items:center; gap:4px; height:40px; padding:0 8px; border-radius:8px; font-weight:500; } /* label */
+  .done-pill { margin-left:auto; display:inline-flex; align-items:center; gap:8px; height:32px; padding:0 16px; border-radius:16px; background:var(--surfaceVariant); font-weight:500; }
+  .lesson-title { flex:none; margin:0; padding:0 16px 16px; font-size:20px; font-weight:600; line-height:1.3; letter-spacing:-.25px; overflow-wrap:anywhere; } /* headline */
+
+  .pdfwrap { flex:1; min-height:0; position:relative; display:flex; flex-direction:column; }
+  .pdf { flex:1; min-height:0; overflow-y:auto; background:var(--surface); padding:8px; scrollbar-width:thin; }
+  .page { background:#fff; color:#111; margin:0 auto 8px; max-width:760px; padding:24px 20px; font-size:9px; line-height:1.45; font-family:Arial,Helvetica,sans-serif; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .tablet .page { font-size:12px; padding:48px 56px; }
+  .page h3 { text-align:center; margin:0; font-size:1.6em; }
+  .page h4 { margin:1.1em 0 .4em; font-size:1.25em; }
+  .page .c { text-align:center; color:#444; margin:.2em 0 .6em; }
+  .page p { margin:.25em 0; }
+  .page-chip { position:absolute; right:16px; top:8px; padding:4px 8px; border-radius:9999px; background:var(--surfaceVariant); color:var(--textSecondary); font-size:12px; font-weight:600; z-index:2; } /* PdfScrollThumbPill */
+
+  /* ---------- Lesson tab bar — same tabs as video, styled as Material 3 primary tabs ----------
+     The video code fills the selected tab with primaryContainer (a square block). Android's pattern is a 3px indicator
+     under the label, rounded on top, with a hairline divider under the row. Labels 13/700 primary, unselected 13/600 textSecondary. */
+  .tabbar { flex:none; display:flex; align-items:stretch; background:var(--card); }
+  .tabs { flex:1; display:flex; }
+  .tab { flex:1; height:46px; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:600; color:var(--textSecondary); white-space:nowrap; }
+  .tab[aria-selected=true] { color:var(--primary); font-weight:700; }
+  .tab > span { position:relative; height:100%; display:flex; align-items:center; }
+  .tab[aria-selected=true] > span::after { content:""; position:absolute; left:0; right:0; bottom:0; height:3px; border-radius:3px 3px 0 0; background:var(--primary); }
+  .ai .tabbar { border-bottom:1px solid var(--divider); }
+  .tabbar .iconbtn { width:46px; height:46px; border-radius:0; color:var(--textSecondary); }
+  /* Docked: sits above Previous/Next while the student reads; no tab is selected until one is tapped */
+  .dock { }
+  .dock[hidden] { display:none; }
+
+  /* Footer — LessonDetailShell.buildStaticFooter: surface background, padding md; buttons radius.md 8, padding md/sm, label 13 bold, icon 18.
+     Previous = surfaceVariant + textPrimary; Next = textPrimary + textInverse with a textPrimary border */
+  .navbar { flex:none; display:flex; gap:16px; padding:16px; background:var(--surface); }
+  .navbar .nav { flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:8px 16px; border-radius:8px; border:1px solid transparent; font-size:13px; font-weight:700; line-height:1.5; }
+  .navbar .nav .ico { width:18px; height:18px; }
+  .btn-prev { background:var(--surfaceVariant); color:var(--textPrimary); }
+  .btn-next { background:var(--textPrimary); color:var(--textInverse); border-color:var(--textPrimary) !important; }
+
+  /* Tablet: one bar — tabs sized to their labels on the left, compact Previous/Next on the right */
+  .tablet .bottom { flex:none; display:flex; align-items:center; gap:16px; padding:0 16px 0 8px; background:var(--card); border-top:1px solid var(--divider); }
+  .tablet .bottom .dock { flex:1; min-width:0; background:transparent; }
+  .tablet .bottom .dock .tabs { flex:none; }
+  .tablet .bottom .dock .tab { flex:none; padding:0 24px; height:56px; border-radius:8px; }
+  .tablet .bottom .dock .iconbtn { display:none; }
+  .tablet .bottom .navbar { margin-left:auto; padding:8px 0; background:transparent; }
+  .tablet .bottom .navbar .nav { flex:none; min-width:136px; }
+
+  /* ---------- Sheet (phone) / side panel (tablet) holding the same tabs ---------- */
+  .ai { background:var(--card); display:flex; flex-direction:column; min-height:0; z-index:30; }
+  .phone .ai { position:absolute; left:0; right:0; bottom:0; height:480px; border-radius:24px 24px 0 0; box-shadow:0 -8px 24px var(--shadow); transform:translateY(105%); transition:transform 250ms cubic-bezier(.2,0,0,1), height 250ms cubic-bezier(.2,0,0,1), border-radius 250ms; overflow:hidden; }
+  .phone .ai.open { transform:none; }
+  .phone .ai.full { height:100%; border-radius:0; }
+  .app[data-theme=dark].phone .ai { border-top:1px solid var(--border); }
+  .phone.ai-open .pdf { padding-bottom:488px; }
+  .tablet .ai { width:0; overflow:hidden; border-left:1px solid transparent; transition:width 250ms cubic-bezier(.2,0,0,1); }
+  .tablet .ai.open { width:400px; border-left-color:var(--divider); }
+  .tablet .ai > * { width:400px; }
+  .handle { display:block; width:100%; height:20px; flex:none; }
+  .handle::before { content:""; display:block; width:48px; height:4px; border-radius:9999px; background:var(--border); margin:8px auto 0; } /* drag handle as in VideoMcqFilterSheet */
+  .tablet .handle { display:none; }
+  .tablet .ai .expand { display:none; }
+
+  .tabbody { flex:1; min-height:0; display:flex; flex-direction:column; position:relative; }
+  .tabbody[hidden] { display:none; }
+  .scroll { flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin; }
+
+  /* ---------- Ask Mentor tab — doubt_tab.dart ---------- */
+  .doubts { display:flex; flex-direction:column; gap:8px; padding:16px 16px 80px; } /* spacing.md, separator spacing.sm, bottom 80 for the FAB */
+  .dcard { display:block; width:100%; background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; } /* AppCard */
+  .dcard b { display:block; font-size:14px; font-weight:600; line-height:1.2; } /* cardTitle */
+  .dmeta { display:flex; align-items:center; gap:4px; margin-top:8px; font-size:12px; color:var(--textTertiary); } /* caption */
+  .dmeta .topic { color:var(--primary); font-weight:600; line-height:1.1; } /* labelSmall accent2 */
+  .badge { display:inline-block; margin-top:8px; padding:3px 8px; border-radius:4px; font-size:10px; font-weight:600; line-height:1.1; }
+  .badge.pending { color:var(--warning); background:color-mix(in srgb, var(--warning) 12%, transparent); }
+  .badge.resolved { color:var(--success); background:color-mix(in srgb, var(--success) 12%, transparent); }
+  .badge.active { color:var(--primary); background:color-mix(in srgb, var(--primary) 12%, transparent); }
+  .dempty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding-bottom:48px; font-size:16px; }
+  .dempty svg { color:color-mix(in srgb, var(--textTertiary) 20%, transparent); }
+  /* AskDoubtFab — pill, primary, messageCircleQuestion 20 + labelBold */
+  .doubt-fab { position:absolute; right:16px; bottom:16px; display:inline-flex; align-items:center; gap:8px; padding:14px 16px; border-radius:9999px; background:var(--primary); color:var(--onPrimary); font-weight:700; line-height:1.2; box-shadow:0 4px 12px var(--shadow); }
+
+  /* ---------- Ask AI tab — ai_tab.dart ---------- */
+  .msgs { padding:16px; }
+  .msg { display:flex; align-items:flex-start; gap:8px; margin-bottom:16px; }
+  .msg.me { justify-content:flex-end; }
+  .av { width:28px; height:28px; border-radius:50%; flex:none; margin-top:2px; display:flex; align-items:center; justify-content:center; }
+  .av.bot { background:var(--surfaceVariant); color:var(--textSecondary); }
+  .av.me { background:var(--primary); color:var(--textInverse); }
+  .mcol { display:flex; flex-direction:column; min-width:0; max-width:calc(100% - 36px); }
+  .me .mcol { align-items:flex-end; }
+  .bub { padding:8px; border-radius:0 8px 8px 8px; background:var(--surface); border:1px solid var(--divider); font-size:14px; line-height:1.5; } /* AI: surface + divider, radius.md, top-left square */
+  .me .bub { border-radius:8px 0 8px 8px; background:var(--primary); color:var(--textInverse); border:0; font-weight:500; } /* You: accent2, bodySmall textInverse */
+  .bub p { margin:0 0 8px; } .bub p:last-child { margin-bottom:0; }
+  .bub ul, .bub ol { margin:0 0 8px; padding-left:20px; } .bub li { margin-bottom:4px; }
+  .bub .eq { display:block; margin:8px 0; overflow-x:auto; text-align:center; }
+  .time { margin-top:4px; font-size:12px; color:var(--textTertiary); } /* caption */
+  .dots { display:inline-flex; gap:3px; padding:4px; }
+  /* Streaming caret, as in testpress/student_ai_chat (.ai-prose.is-streaming) */
+  .bub.streaming > :last-child:not(ul):not(ol)::after, .bub.streaming > :is(ul,ol):last-child > li:last-child::after { content:""; display:inline-block; width:7px; height:14px; margin-inline-start:2px; vertical-align:-2px; background:currentColor; animation:caret 1s steps(1) infinite; }
+  @keyframes caret { 50% { opacity:0; } }
+  .dots i { width:4px; height:4px; border-radius:50%; background:var(--textSecondary); animation:wave 1.2s infinite; }
+  .dots i:nth-child(2) { animation-delay:.2s; } .dots i:nth-child(3) { animation-delay:.4s; }
+  @keyframes wave { 0%,60%,100% { transform:none; } 30% { transform:translateY(-4px); } }
+  .composer { flex:none; display:flex; align-items:center; gap:8px; padding:8px 16px; border-top:1px solid color-mix(in srgb, var(--divider) 50%, transparent); background:var(--card); }
+  .composer input { flex:1; min-width:0; height:44px; padding:0 16px; border:1px solid var(--border); border-radius:12px; background:var(--card); color:var(--textPrimary); font:inherit; font-size:16px; outline:none; } /* AppTextField */
+  .composer input::placeholder { color:var(--textTertiary); }
+  .composer input:focus { border-color:var(--primary); }
+  .send { width:44px; height:44px; border-radius:8px; background:var(--primary); color:var(--textInverse); display:flex; align-items:center; justify-content:center; flex:none; }
+  .send[disabled] { opacity:.35; pointer-events:none; }
+
+  /* ---------- MCQ tab — video_mcq_tab.dart + mcq/*.dart ---------- */
+  /* MCQ start — calmer than VideoMcqInitialCard: no card, gradient or tinted chip. Neutral text, one settings row, one primary button. */
+  .mcq-wrap { min-height:100%; display:flex; align-items:center; justify-content:center; padding:24px 16px 48px; } /* centred in the space below the tabs */
+  .init { width:100%; max-width:360px; text-align:center; }
+  .init b { display:block; font-size:18px; font-weight:600; } /* title */
+  .init p { margin:4px 0 24px; font-size:14px; font-weight:500; line-height:1.4; color:var(--textSecondary); } /* bodySmall */
+  .setrow { display:flex; align-items:center; gap:16px; width:100%; min-height:56px; padding:8px 16px; margin-bottom:16px; border:1px solid var(--border); border-radius:12px; text-align:left; }
+  .setrow svg { color:var(--textSecondary); }
+  .setrow .v { flex:1; }
+  .setrow .v small { display:block; font-size:12px; color:var(--textSecondary); } /* caption */
+  .setrow .v span { font-size:14px; font-weight:500; } /* label */
+  .setrow .chg { font-size:14px; font-weight:600; color:var(--primary); }
+  .center { display:flex; flex-direction:column; align-items:center; text-align:center; padding:56px 32px; gap:32px; font-size:16px; color:var(--textSecondary); }
+  .spin { width:36px; height:36px; border-radius:50%; border:3px solid color-mix(in srgb, var(--primary) 20%, transparent); border-top-color:var(--primary); animation:spin 900ms linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .step { padding:24px; } /* VideoMcqStepperCard: padding lg */
+  .step-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .step-head b { font-size:18px; font-weight:600; } /* title */
+  .count-badge { padding:4px 8px; border-radius:4px; background:var(--surfaceVariant); font-size:12px; font-weight:600; color:var(--textSecondary); }
+  .step-prog { margin-top:16px; }
+  .step-prog .r { display:flex; justify-content:space-between; align-items:baseline; }
+  .step-prog .r b { font-size:14px; font-weight:700; } /* labelBold */
+  .step-prog .r span { font-size:12px; color:var(--textSecondary); } /* caption */
+  .bar { margin-top:4px; height:4px; border-radius:9999px; background:color-mix(in srgb, var(--divider) 50%, transparent); overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--primary); border-radius:9999px; transition:width 250ms; }
+  .qtext { margin:24px 0; font-size:16px; font-weight:600; line-height:1.4; } /* base w600 */
+  .opt { display:flex; align-items:center; gap:16px; width:100%; padding:16px; margin-bottom:16px; border:1px solid var(--divider); border-radius:8px; background:var(--card); font-size:14px; line-height:1.4; text-align:left; } /* radius.md */
+  .opt .v { flex:1; }
+  .radio { width:20px; height:20px; border-radius:50%; border:1.5px solid var(--textTertiary); flex:none; display:flex; align-items:center; justify-content:center; }
+  .radio i { width:10px; height:10px; border-radius:50%; display:none; }
+  .opt.sel { border:2px solid var(--primary); background:color-mix(in srgb, var(--primary) 8%, transparent); padding:15px; } /* selected = brand; green/red only after Check Answer */
+  .opt.sel .radio { border:2px solid var(--primary); } .opt.sel .radio i { display:block; background:var(--primary); }
+  .opt.ok { border:2px solid var(--success); background:color-mix(in srgb, var(--success) 12%, transparent); color:var(--success); padding:15px; }
+  .opt.ok .radio { border:2px solid var(--success); } .opt.ok .radio i { display:block; background:var(--success); }
+  .opt.no { border:2px solid var(--error); background:color-mix(in srgb, var(--error) 12%, transparent); color:var(--error); padding:15px; }
+  .opt.no .radio { border:2px solid var(--error); } .opt.no .radio i { display:block; background:var(--error); }
+  .opt.dim { color:var(--textSecondary); }
+  .locked .opt { pointer-events:none; }
+  .hint-btn { display:inline-flex; align-items:center; gap:4px; height:32px; font-weight:700; color:var(--textSecondary); }
+  .hint-btn.on { color:var(--primary); }
+  .hint { margin-top:4px; padding:8px; border-radius:4px; border:1px solid color-mix(in srgb, var(--primary) 30%, transparent); background:color-mix(in srgb, var(--primary) 8%, transparent); line-height:1.5; }
+  .exp { margin-top:8px; padding:16px; border-radius:4px; line-height:1.5; }
+  .exp .h { display:flex; align-items:center; gap:4px; font-weight:700; margin-bottom:8px; }
+  .exp.ok { background:color-mix(in srgb, var(--success) 8%, transparent); border:1px solid color-mix(in srgb, var(--success) 30%, transparent); } .exp.ok .h { color:var(--success); }
+  .exp.no { background:color-mix(in srgb, var(--error) 8%, transparent); border:1px solid color-mix(in srgb, var(--error) 30%, transparent); } .exp.no .h { color:var(--error); }
+  .check { margin-top:16px; }
+  .pn { display:flex; gap:16px; margin-top:24px; } .pn .btn { flex:1; }
+  .all { margin-top:16px; }
+
+  .sum { margin:16px; padding:24px; border:1px solid var(--divider); border-radius:8px; text-align:center; } /* VideoMcqSummaryCard */
+  .trophy { width:72px; height:72px; margin:0 auto 16px; border-radius:50%; background:color-mix(in srgb, var(--primary) 15%, transparent); color:var(--primary); display:flex; align-items:center; justify-content:center; }
+  .sum b { display:block; font-size:18px; font-weight:600; } /* title */
+  .sum p { margin:4px 0 24px; font-size:14px; font-weight:600; color:var(--textSecondary); } /* subtitle */
+  .sum .row { display:flex; gap:8px; } .sum .row .btn { flex:1; }
+
+  /* Bottom sheets inside the app: Quiz Options (VideoMcqFilterSheet) and Questions palette (VideoMcqPaletteSheet) */
+  .scrim { position:absolute; inset:0; background:rgba(0,0,0,.5); opacity:0; pointer-events:none; transition:opacity 200ms; z-index:40; }
+  .scrim.open { opacity:1; pointer-events:auto; }
+  .fsheet { position:absolute; left:8px; right:8px; bottom:16px; max-width:480px; margin:0 auto; background:var(--card); border-radius:24px; padding:16px 24px 24px; box-shadow:0 8px 24px var(--shadow); transform:translateY(120%); transition:transform 250ms cubic-bezier(.2,0,0,1); z-index:41; }
+  .fsheet.open { transform:none; }
+  .fsheet .grip { width:48px; height:4px; border-radius:9999px; background:var(--border); margin:0 auto 24px; }
+  .fsheet h3 { margin:0 0 16px; font-size:18px; font-weight:700; }
+  .fsheet .lbl { font-size:13px; font-weight:600; margin:0 0 8px; }
+  .fchips { display:flex; gap:8px; margin-bottom:16px; }
+  .fchip { flex:1; padding:8px 0; border-radius:4px; border:1px solid var(--divider); background:var(--surfaceVariant); font-size:12px; text-align:center; }
+  .fchip[aria-pressed=true] { background:var(--primary); border-color:var(--primary); color:var(--textInverse); }
+  .fsheet .btn { margin-top:8px; }
+  /* Questions palette — VideoMcqPaletteSheet: headline + "x of y answered" caption, close, legend, 5-column grid (gap md),
+     48×48 cells, radius.md, labelBold centred. Answered uses primary (the app uses success green, which reads as "correct"). */
+  .pal-head { display:flex; align-items:flex-start; gap:8px; margin-bottom:16px; }
+  .pal-head div { flex:1; }
+  .pal-head b { display:block; font-size:20px; font-weight:600; letter-spacing:-.25px; } /* headline */
+  .pal-head span { font-size:12px; color:var(--textSecondary); } /* caption */
+  .pal-head .iconbtn { width:40px; height:40px; margin:-8px -8px 0 0; color:var(--textSecondary); }
+  .legend { display:flex; gap:32px; padding-bottom:16px; border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent); font-size:12px; color:var(--textSecondary); }
+  .legend span { display:inline-flex; align-items:center; gap:8px; }
+  .legend i { width:16px; height:16px; border-radius:50%; border:1.5px solid var(--border); }
+  .legend i.ans { background:var(--primary); border-color:var(--primary); }
+  .pal { display:grid; grid-template-columns:repeat(5, 48px); justify-content:space-between; row-gap:16px; padding-top:24px; }
+  .pal button { width:48px; height:48px; display:flex; align-items:center; justify-content:center; border-radius:8px; border:1.5px solid var(--border); color:var(--textSecondary); font-weight:700; line-height:1; }
+  .pal button.ans { background:var(--primary); border-color:var(--primary); color:var(--textInverse); } /* textInverse, as the app does */
+  .pal button.cur { outline:2px solid var(--primary); outline-offset:2px; }
+
+  .snack { position:absolute; left:16px; right:16px; bottom:32px; max-width:480px; margin:0 auto; background:var(--textPrimary); color:var(--card); padding:16px; border-radius:8px; font-size:14px; z-index:50; opacity:0; transform:translateY(8px); transition:opacity 150ms,transform 150ms; pointer-events:none; }
+  .snack.show { opacity:1; transform:none; }
+
+  /* ---------- On a real phone: the app fills the screen ---------- */
+  .proto-pill { display:none; }
+  @media (max-width: 600px) {
+    body { background:#000; }
+    .stage { display:block; padding:0; }
+    .device { padding:0; border-radius:0; box-shadow:none; background:none; zoom:1 !important; }
+    .app.phone, .app.tablet { width:100vw; height:100vh; height:100dvh; border-radius:0; }
+    .statusbar, .homebar { display:none; }
+    .body { inset:0; }
+    .panel { display:none; position:fixed; right:12px; top:12px; z-index:100; width:240px; max-height:80vh; overflow:auto; background:#fff; border-radius:16px; padding:12px 16px 16px; box-shadow:0 12px 32px rgba(0,0,0,.3); }
+    .panel.open { display:block; }
+    .panel .devctl { display:none; }
+    .proto-pill { display:inline-flex; position:fixed; right:12px; top:calc(64px + env(safe-area-inset-top)); z-index:100; align-items:center; padding:6px 12px; border-radius:999px; background:#0f172a; color:#fff; font:600 12px Inter,system-ui,sans-serif; border:1px solid rgba(255,255,255,.25); opacity:.85; cursor:pointer; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-max" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.94 14.06 4 12l5.94-2.06L12 4l2.06 5.94L20 12l-5.94 2.06L12 20z"/><path d="M19 3v4"/><path d="M21 5h-4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+  <symbol id="i-msgq" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-msgsq" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.150 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+</svg>
+
+<div class="stage">
+  <button class="proto-pill" id="proto-pill" aria-expanded="false" aria-controls="proto-panel">Prototype</button>
+  <div class="panel" id="proto-panel">
+    <h1>PDF lesson tabs</h1>
+    <div class="sub">Cortex · same tabs as video lessons</div>
+
+    <div class="devctl">
+      <h2>Device</h2>
+      <div class="seg row" data-ctl="device">
+        <button aria-pressed="true" data-v="phone">Phone</button>
+        <button aria-pressed="false" data-v="tablet">Tablet</button>
+      </div>
+    </div>
+
+    <h2>Theme</h2>
+    <div class="seg row" data-ctl="theme">
+      <button aria-pressed="true" data-v="light">Light</button>
+      <button aria-pressed="false" data-v="dark">Dark</button>
+    </div>
+
+    <h2>Jump to</h2>
+    <div class="seg" data-ctl="jump">
+      <button aria-pressed="true" data-v="read">Reading</button>
+      <div class="sep">Ask Mentor</div>
+      <button aria-pressed="false" data-v="doubt">Your questions</button>
+      <button aria-pressed="false" data-v="doubt-empty">No questions yet</button>
+      <div class="sep">Ask AI</div>
+      <button aria-pressed="false" data-v="ai">Greeting</button>
+      <button aria-pressed="false" data-v="ai-answer">Answer with math</button>
+      <div class="sep">MCQ</div>
+      <button aria-pressed="false" data-v="mcq">Generate</button>
+      <button aria-pressed="false" data-v="mcq-options">Quiz options</button>
+      <button aria-pressed="false" data-v="mcq-loading">Generating</button>
+      <button aria-pressed="false" data-v="mcq-q">Question</button>
+      <button aria-pressed="false" data-v="mcq-checked">Answer checked</button>
+      <button aria-pressed="false" data-v="mcq-done">Quiz completed</button>
+    </div>
+  </div>
+
+  <div class="device" id="device">
+    <div class="app phone" id="app" data-theme="light">
+      <div class="statusbar"><span>9:41</span><i></i><span class="sys"><span></span><span></span></span></div>
+
+      <div class="body">
+        <section class="reader">
+          <header class="topbar">
+            <button class="back pressable" data-toast="Goes back to the chapter"><svg class="ico i24"><use href="#i-back"/></svg>Back</button>
+            <button class="done-pill pressable" data-toast="Marked as completed">Mark as completed <svg class="ico i16"><use href="#i-check"/></svg></button>
+            <button class="iconbtn pressable" aria-label="Bookmark lesson" data-toast="Bookmarked"><svg class="ico i24"><use href="#i-bookmark"/></svg></button>
+          </header>
+          <h1 class="lesson-title">REP_MED26_Waves_Part_1_Study_Material</h1>
+          <div class="pdfwrap">
+            <span class="page-chip" id="page-chip">1 / 2</span>
+            <div class="pdf" id="pdf">
+              <div class="page">
+                <h3>REP.MED26</h3><h3>WAVES – PART 1</h3>
+                <div class="c">Physics Study Material • Concepts • Important Formulae</div>
+                <h4>1. Wave Motion</h4>
+                <p><b>Wave:</b> A disturbance that transfers energy from one point to another without net transport of matter.</p>
+                <p><b>Mechanical waves:</b> Require a material medium, e.g. sound and waves on a string.</p>
+                <p><b>Transverse wave:</b> Particle vibration is perpendicular to the direction of propagation.</p>
+                <p><b>Longitudinal wave:</b> Particle vibration is parallel to the direction of propagation.</p>
+                <h4>2. Basic Wave Quantities</h4>
+                <p><b>Amplitude (A):</b> Maximum displacement from the mean position.</p>
+                <p><b>Wavelength (λ):</b> Distance between two successive points in the same phase.</p>
+                <p><b>Time period (T):</b> Time for one complete oscillation.</p>
+                <p><b>Frequency (f):</b> Number of oscillations per second. Unit: Hz.</p>
+                <p><b>Wave speed:</b> v = fλ and f = 1/T.</p>
+                <h4>3. Wave Equation</h4>
+                <p>For a sinusoidal wave travelling in the +x direction: <b>y = A sin(kx − ωt + φ)</b></p>
+                <p><b>Wave number:</b> k = 2π/λ &nbsp; <b>Angular frequency:</b> ω = 2πf</p>
+                <p>For a wave travelling in the −x direction: y = A sin(kx + ωt + φ).</p>
+                <h4>4. Phase</h4>
+                <p><b>Phase difference:</b> Δφ = 2πΔx/λ. Particles separated by λ are in the same phase; by λ/2, in opposite phase.</p>
+                <h4>5. Wave Speed</h4>
+                <p><b>Stretched string:</b> v = √(T/μ), where T is tension and μ is mass per unit length.</p>
+                <h4>6. Superposition and Interference</h4>
+                <p><b>Constructive:</b> path difference = nλ. <b>Destructive:</b> path difference = (2n+1)λ/2.</p>
+                <h4>7. Standing Waves</h4>
+                <p><b>Node:</b> zero displacement. <b>Antinode:</b> maximum displacement. Node to nearest antinode = λ/4.</p>
+              </div>
+              <div class="page">
+                <h4>8. Waves on a Stretched String</h4>
+                <p>For a string fixed at both ends: L = nλ/2. <b>Harmonics:</b> fₙ = nv/2L.</p>
+                <h4>9. Organ Pipes</h4>
+                <p><b>Open pipe:</b> fₙ = nv/2L — all harmonics. <b>Closed pipe:</b> fₙ = nv/4L — odd harmonics only.</p>
+                <h4>10. Beats</h4>
+                <p>Beat frequency = |f₁ − f₂|.</p>
+                <h4>11. Doppler Effect</h4>
+                <p>f′ = f (v ± v₀)/(v ∓ vₛ).</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Docked tab bar: the video tabs, shown under the PDF. On tablet the tabs and Previous/Next share one bar. -->
+          <div class="bottom">
+          <div class="tabbar dock" id="dock">
+            <div class="tabs" role="tablist" aria-label="Lesson tools"></div>
+            <button class="iconbtn pressable" aria-label="Open lesson tools" data-open-last><svg class="ico"><use href="#i-up"/></svg></button>
+          </div>
+          <footer class="navbar">
+            <button class="nav btn-prev pressable" data-toast="Opens the previous lesson"><svg class="ico"><use href="#i-chev-l"/></svg>Previous</button>
+            <button class="nav btn-next pressable" data-toast="Opens the next lesson">Next<svg class="ico"><use href="#i-chev-r"/></svg></button>
+          </footer>
+          </div>
+        </section>
+
+        <!-- Same tab bar + tab bodies: bottom sheet on phone, side panel on tablet -->
+        <aside class="ai" id="ai" aria-label="Lesson tools">
+          <button class="handle" id="handle" aria-label="Expand or shrink"></button>
+          <div class="tabbar" id="sheetbar">
+            <div class="tabs" role="tablist" aria-label="Lesson tools"></div>
+            <button class="iconbtn pressable expand" id="expand" aria-label="Full screen"><svg class="ico"><use href="#i-max"/></svg></button>
+            <button class="iconbtn pressable" aria-label="Close" data-close><svg class="ico i24"><use href="#i-down"/></svg></button>
+          </div>
+          <div class="tabbody" id="body-doubt"></div>
+          <div class="tabbody" id="body-ai" hidden>
+            <div class="scroll" id="ai-scroll"><div class="msgs" id="msgs"></div></div>
+            <div class="composer">
+              <input id="ask" type="text" placeholder="Ask a question about this lesson..." aria-label="Ask a question about this lesson">
+              <button class="send pressable" id="send" aria-label="Send message" disabled><svg class="ico i16"><use href="#i-send"/></svg></button>
+            </div>
+          </div>
+          <div class="tabbody" id="body-mcq" hidden></div>
+        </aside>
+      </div>
+
+      <div class="scrim" id="scrim"></div>
+      <div class="fsheet" id="fsheet" role="dialog" aria-modal="true"></div>
+      <div class="snack" id="snack"></div>
+      <div class="homebar"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const app = $('#app'), ai = $('#ai');
+const ico = (id, cls='ico') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tex = s => `<span class="tex" data-tex="${esc(s)}">${esc(s)}</span>`;
+const eq = s => `<span class="eq"><span class="tex" data-display="1" data-tex="${esc(s)}">${esc(s)}</span></span>`;
+function renderMath(root){
+  if (!window.katex) return setTimeout(() => renderMath(root), 300);
+  root.querySelectorAll('.tex').forEach(el => { try { katex.render(el.dataset.tex, el, { displayMode: !!el.dataset.display, throwOnError:false }); } catch(e){} });
+}
+
+/* ---------- Tabs: same set and order as the video lesson (_getTabsForLesson); Notes and Transcript are video-only ---------- */
+const TABS = [['doubt','Ask Mentor'], ['ai','Ask AI'], ['mcq','MCQ']];
+let tab = null, lastTab = 'doubt';
+function renderTabs(){
+  document.querySelectorAll('.tabs').forEach(t => {
+    const inSheet = !!t.closest('#ai');
+    t.innerHTML = TABS.map(([k, l]) => `<button class="tab pressable" role="tab" aria-selected="${inSheet && tab === k}" data-tab="${k}"><span>${l}</span></button>`).join('');
+  });
+}
+function openTab(k){
+  tab = lastTab = k; renderTabs();
+  ['doubt','ai','mcq'].forEach(x => $('#body-' + x).hidden = x !== k);
+  ai.classList.add('open'); app.classList.add('ai-open');
+  $('#dock').hidden = true;
+  setFull(k === 'mcq' && app.classList.contains('phone') && ['run','done'].includes(mcq.view));
+}
+function closeSheet(){
+  tab = null; ai.classList.remove('open'); app.classList.remove('ai-open'); setFull(false);
+  $('#dock').hidden = false; renderTabs();
+}
+function setFull(on){
+  ai.classList.toggle('full', on);
+  $('#expand').innerHTML = ico(on ? 'min' : 'max');
+  $('#expand').setAttribute('aria-label', on ? 'Shrink' : 'Full screen');
+}
+$('#handle').addEventListener('click', () => setFull(!ai.classList.contains('full')));
+$('#expand').addEventListener('click', () => setFull(!ai.classList.contains('full')));
+
+/* ---------- Ask Mentor (doubt_tab.dart) ---------- */
+const sampleDoubts = () => [
+  { title:'Why is node-to-antinode distance λ/4 and not λ/2?', topic:'Standing Waves', when:'2 hours ago', status:'pending' },
+  { title:'In the Doppler formula, when do we take + in the numerator?', topic:'Doppler Effect', when:'Yesterday', status:'resolved' },
+  { title:'Closed pipe has only odd harmonics — how?', topic:'Organ Pipes', when:'3 days ago', status:'active' },
+];
+let doubts = sampleDoubts();
+function renderDoubt(){
+  const b = $('#body-doubt');
+  const fab = `<button class="doubt-fab pressable" data-toast="Opens the Ask Mentor form for this PDF">${ico('msgq')}Ask Mentor</button>`;
+  if (!doubts.length){ b.innerHTML = `<div class="dempty">${ico('msgsq','ico i64')}No questions for your mentor yet</div>${fab}`; return; }
+  b.innerHTML = `<div class="scroll"><div class="doubts">${doubts.map(d => `
+    <button class="dcard pressable" data-toast="Opens the doubt thread"><b>${esc(d.title)}</b>
+      <div class="dmeta"><span class="topic">${esc(d.topic)}</span>•<span>${d.when}</span></div>
+      <span class="badge ${d.status}">${d.status[0].toUpperCase() + d.status.slice(1)}</span></button>`).join('')}</div></div>${fab}`;
+}
+
+/* ---------- Ask AI (ai_tab.dart) ---------- */
+const now = () => { const d = new Date(); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); };
+const greeting = () => ({ ai:true, html:`<p>Hello! I'm your AI study assistant. Ask me anything about this PDF!</p>`, t:'09:41' });
+let chat = [greeting()], busy = false;
+const answers = {
+  equation: `<p>A sinusoidal wave moving in the <b>+x direction</b> is:</p>${eq('y = A\\sin(kx - \\omega t + \\phi)')}
+    <ul><li>${tex('A')} — amplitude</li><li>${tex('k = \\frac{2\\pi}{\\lambda}')} — wave number</li><li>${tex('\\omega = 2\\pi f')} — angular frequency</li><li>${tex('\\phi')} — initial phase</li></ul>
+    <p>For the <b>−x direction</b>, flip the sign before ${tex('\\omega t')}.</p>`,
+  summary: `<p>This PDF covers the basics of <b>waves</b>:</p><ul><li>Transverse and longitudinal waves</li><li>Amplitude, wavelength, frequency and speed</li><li>The wave equation and phase</li><li>Interference and standing waves</li><li>Strings, organ pipes, beats and the Doppler effect</li></ul>`,
+};
+function renderChat(){
+  $('#msgs').innerHTML = chat.map(m => m.ai
+    ? `<div class="msg"><div class="av bot">${ico('sparkles','ico i14')}</div><div class="mcol"><div class="bub ${m.streaming ? 'streaming' : ''}">${m.loading ? '<span class="dots"><i></i><i></i><i></i></span>' : m.html}</div>${m.loading || m.streaming ? '' : `<span class="time">${m.t}</span>`}</div></div>`
+    : `<div class="msg me"><div class="mcol"><div class="bub">${esc(m.text)}</div><span class="time">${m.t}</span></div><div class="av me">${ico('user','ico i14')}</div></div>`).join('');
+  renderMath($('#msgs'));
+  const s = $('#ai-scroll'); s.scrollTop = s.scrollHeight;
+}
+function ask(q){
+  q = q.trim(); if (!q || busy) return;
+  chat.push({ ai:false, text:q, t:now() }, { ai:true, loading:true }); busy = true; renderChat();
+  setTimeout(() => { chat.pop(); stream(/sum|about|cover/i.test(q) ? answers.summary : answers.equation); }, 1100);
+}
+/* Reveals the reply a few words at a time, like testpress/student_ai_chat's stream().
+   Tags and whole formulas count as single tokens, so markup and math never show half-built. */
+function stream(html){
+  const tokens = [];
+  html.split(/(<span class="eq">.*?<\/span><\/span>|<span class="tex"[^>]*>.*?<\/span>|<[^>]+>)/s).forEach(part => {
+    if (!part) return;
+    if (part[0] === '<') tokens.push({ t:part, word: /class="(eq|tex)"/.test(part) });
+    else part.split(/(\s+)/).forEach(w => w && tokens.push({ t:w, word: /\S/.test(w) }));
+  });
+  const msg = { ai:true, html:'', streaming:true, t:now() };
+  chat.push(msg);
+  let i = 0;
+  const tick = setInterval(() => {
+    let words = 0;
+    while (i < tokens.length && words < 3){ if (tokens[i].word) words++; i++; }
+    msg.html = tokens.slice(0, i).map(x => x.t).join('');
+    if (i >= tokens.length){ clearInterval(tick); msg.html = html; msg.streaming = false; busy = false; sendEl.disabled = !askEl.value.trim(); }
+    renderChat();
+  }, 60);
+}
+const askEl = $('#ask'), sendEl = $('#send');
+askEl.addEventListener('input', () => sendEl.disabled = !askEl.value.trim() || busy);
+askEl.addEventListener('keydown', e => { if (e.key === 'Enter') sendEl.click(); });
+sendEl.addEventListener('click', () => { ask(askEl.value); askEl.value = ''; sendEl.disabled = true; });
+
+/* ---------- MCQ (video_mcq_tab.dart and mcq/*) ---------- */
+const bank = [
+  { q:'Two particles of a wave are in the same phase. The least distance between them is:', o:['λ/2','λ','λ/4','3λ/4'], a:1,
+    hint:'Use Δφ = 2πΔx/λ. Same phase means Δφ = 2π.', exp:'Same phase means Δφ = 2π, so Δx = λ. Particles λ/2 apart are in opposite phase.' },
+  { q:'In a transverse wave, the particles of the medium vibrate:', o:['Along the direction of the wave','Perpendicular to the direction of the wave','In circles','They do not move'], a:1,
+    hint:'Think of a wave on a string.', exp:'Particle vibration is perpendicular to the direction of propagation. Parallel vibration is a longitudinal wave.' },
+  { q:'In a standing wave, the distance between a node and the nearest antinode is:', o:['λ','λ/2','λ/4','2λ'], a:2,
+    hint:'Node to node is λ/2, and an antinode is halfway between two nodes.', exp:'Node-to-node is λ/2 and the antinode is midway, so node to nearest antinode is λ/4.' },
+  { q:'The speed of a transverse wave on a string with tension T and mass per unit length μ is:', o:['√(T/μ)','√(μ/T)','Tμ','T/μ'], a:0,
+    hint:'Check the units: the answer must be in m/s.', exp:'v = √(T/μ). More tension makes the wave faster; a heavier string makes it slower.' },
+  { q:'Constructive interference happens when the path difference is:', o:['(2n+1)λ/2','nλ','nλ/4','λ/3'], a:1,
+    hint:'The two waves must arrive in the same phase.', exp:'Waves arrive in phase when the path difference is a whole number of wavelengths, nλ.' },
+];
+const mcq = { view:'init', diff:'medium', n:10, i:0, sel:{}, checked:new Set(), hints:new Set() };
+const Q = i => bank[i % bank.length];
+const cap = s => s[0].toUpperCase() + s.slice(1);
+function renderMcq(){
+  const b = $('#body-mcq'), m = mcq;
+  if (m.view === 'init'){
+    b.innerHTML = `<div class="scroll" style="display:flex;flex-direction:column"><div class="mcq-wrap" style="flex:1"><div class="init">
+      <b>AI Practice Quiz</b><p>Multiple-choice questions from this PDF, with hints and explanations.</p>
+      <button class="setrow pressable" data-options>${ico('sliders')}<span class="v"><small>Quiz options</small><span>${cap(m.diff)} · ${m.n} questions</span></span><span class="chg">Change</span></button>
+      <button class="btn btn-primary btn-block pressable" data-generate>Generate MCQs</button>
+    </div></div></div>`; return;
+  }
+  if (m.view === 'loading'){ b.innerHTML = `<div class="scroll"><div class="center">Generating practice questions with AI...<div class="spin" role="progressbar" aria-label="Generating"></div></div></div>`; return; }
+  if (m.view === 'done'){
+    const c = Array.from({length:m.n}, (_, i) => m.sel[i] === Q(i).a).filter(Boolean).length;
+    b.innerHTML = `<div class="scroll"><div class="sum"><div class="trophy">${ico('trophy','ico i40')}</div>
+      <b>Quiz Completed!</b><p>${c} out of ${m.n} Correct (${Math.round(c / m.n * 100)}%)</p>
+      <div class="row"><button class="btn btn-secondary pressable" data-retake>Retake Quiz</button><button class="btn btn-primary pressable" data-mback>Back</button></div></div></div>`; return;
+  }
+  const q = Q(m.i), sel = m.sel[m.i], checked = m.checked.has(m.i), hint = m.hints.has(m.i), answered = Object.keys(m.sel).length;
+  const opts = q.o.map((o, k) => {
+    let cls = '';
+    if (checked) cls = k === q.a ? 'ok' : k === sel ? 'no' : 'dim';
+    else if (k === sel) cls = 'sel';
+    const mark = checked && k === q.a ? ico('check','ico i16') : checked && k === sel ? ico('x','ico i16') : '';
+    return `<button class="opt pressable ${cls}" data-pick="${k}"><span class="radio"><i></i></span><span class="v">${esc(o)}</span>${mark}</button>`;
+  }).join('');
+  const ok = sel === q.a;
+  b.innerHTML = `<div class="scroll"><div class="step">
+    <div class="step-head"><b>Practice Test</b><span class="count-badge">${m.n} Questions</span></div>
+    <div class="step-prog"><div class="r"><b>Question ${m.i + 1} of ${m.n}</b><span>${answered} answered</span></div><div class="bar"><i style="width:${(m.i + 1) / m.n * 100}%"></i></div></div>
+    <div class="qtext">${esc(q.q)}</div>
+    <div class="${checked ? 'locked' : ''}">${opts}</div>
+    ${!checked ? `<button class="hint-btn pressable ${hint ? 'on' : ''}" data-hint>${ico('bulb','ico i16')}${hint ? 'Hide Hint' : 'See Hint'}</button>${hint ? `<div class="hint">${esc(q.hint)}</div>` : ''}` : ''}
+    ${!checked && sel !== undefined ? `<button class="btn btn-success btn-block check pressable" data-check>Check Answer</button>` : ''}
+    ${checked ? `<div class="exp ${ok ? 'ok' : 'no'}"><div class="h">${ico('bulb','ico i16')}${ok ? 'Correct!' : 'Incorrect'}</div>${esc(q.exp)}</div>` : ''}
+    <div class="pn"><button class="btn btn-secondary pressable" data-prev ${m.i ? '' : 'disabled'}>Previous</button><button class="btn btn-secondary pressable" data-next>${m.i < m.n - 1 ? 'Next' : 'Finish'}</button></div>
+    <button class="btn btn-secondary btn-block all pressable" data-palette>View All Questions (${answered}/${m.n} answered)</button>
+  </div></div>`;
+}
+$('#body-mcq').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; const m = mcq;
+  if (t.hasAttribute('data-options')) return optionsSheet();
+  if (t.hasAttribute('data-generate')) return generate();
+  if (t.dataset.pick !== undefined){ m.sel[m.i] = +t.dataset.pick; return renderMcq(); }
+  if (t.hasAttribute('data-hint')){ m.hints.has(m.i) ? m.hints.delete(m.i) : m.hints.add(m.i); return renderMcq(); }
+  if (t.hasAttribute('data-check')){ m.checked.add(m.i); return renderMcq(); }
+  if (t.hasAttribute('data-prev')){ m.i--; return renderMcq(); }
+  if (t.hasAttribute('data-next')){ if (m.i < m.n - 1) m.i++; else m.view = 'done'; return renderMcq(); }
+  if (t.hasAttribute('data-palette')) return paletteSheet();
+  if (t.hasAttribute('data-retake')){ Object.assign(m, { view:'run', i:0, sel:{}, checked:new Set(), hints:new Set() }); return renderMcq(); }
+  if (t.hasAttribute('data-mback')){ Object.assign(m, { view:'init', i:0, sel:{}, checked:new Set(), hints:new Set() }); setFull(false); return renderMcq(); }
+});
+function generate(){
+  mcq.view = 'loading'; renderMcq();
+  clearTimeout(window.gT); window.gT = setTimeout(() => { if (mcq.view !== 'loading') return;
+    Object.assign(mcq, { view:'run', i:0, sel:{}, checked:new Set(), hints:new Set() });
+    if (app.classList.contains('phone')) setFull(true); renderMcq(); }, 1500);
+}
+
+/* In-app bottom sheets */
+const fs = $('#fsheet'), scrim = $('#scrim');
+function openFs(html){ fs.innerHTML = `<div class="grip"></div>${html}`; fs.classList.add('open'); scrim.classList.add('open'); }
+function closeFs(){ fs.classList.remove('open'); scrim.classList.remove('open'); }
+scrim.addEventListener('click', closeFs);
+let draft = {};
+function optionsSheet(){
+  draft = { diff:mcq.diff, n:mcq.n };
+  const chips = (key, vals, label) => `<div class="fchips" data-key="${key}">${vals.map(v => `<button class="fchip pressable" aria-pressed="${draft[key] == v}" data-v="${v}">${label(v)}</button>`).join('')}</div>`;
+  openFs(`<h3>Quiz Options</h3>
+    <div class="lbl">Difficulty Level</div>${chips('diff', ['easy','medium','hard'], cap)}
+    <div class="lbl">Quiz Options</div>${chips('n', [5,10,20], v => v + ' Questions')}
+    <button class="btn btn-primary btn-block pressable" data-apply>Apply Options</button>`);
+}
+function paletteSheet(){
+  const answered = Object.keys(mcq.sel).length;
+  openFs(`<div class="pal-head"><div><b>All questions</b><span>${answered} of ${mcq.n} answered</span></div>
+      <button class="iconbtn pressable" aria-label="Close" data-fsclose>${ico('x')}</button></div>
+    <div class="legend"><span><i></i>Unanswered</span><span><i class="ans"></i>Answered</span></div>
+    <div class="pal">${Array.from({length:mcq.n}, (_, i) => `<button class="pressable ${mcq.sel[i] !== undefined ? 'ans' : ''} ${i === mcq.i ? 'cur' : ''}" aria-label="Question ${i + 1}" data-goto="${i}">${i + 1}</button>`).join('')}</div>`);
+}
+fs.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const grp = t.closest('[data-key]');
+  if (grp){ draft[grp.dataset.key] = grp.dataset.key === 'n' ? +t.dataset.v : t.dataset.v; grp.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === t)); return; }
+  if (t.hasAttribute('data-fsclose')) return closeFs();
+  if (t.hasAttribute('data-apply')){ mcq.diff = draft.diff; mcq.n = draft.n; closeFs(); return renderMcq(); }
+  if (t.dataset.goto !== undefined){ mcq.i = +t.dataset.goto; closeFs(); return renderMcq(); }
+});
+
+/* ---------- Shared ---------- */
+const snack = $('#snack'); let st;
+function toast(t){ snack.textContent = t; snack.classList.add('show'); clearTimeout(st); st = setTimeout(() => snack.classList.remove('show'), 1800); }
+app.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab],[data-open-last],[data-close],[data-toast]'); if (!t) return;
+  if (t.dataset.tab){ if (tab === t.dataset.tab) return; return openTab(t.dataset.tab); }
+  if (t.hasAttribute('data-open-last')) return openTab(lastTab);
+  if (t.hasAttribute('data-close')) return closeSheet();
+  if (t.dataset.toast) return toast(t.dataset.toast);
+});
+$('#pdf').addEventListener('scroll', e => {
+  const pages = [...e.target.querySelectorAll('.page')], top = e.target.scrollTop + 40;
+  let n = 1; pages.forEach((p, i) => { if (p.offsetTop - e.target.offsetTop <= top) n = i + 1; });
+  $('#page-chip').textContent = `${n} / 2`;
+});
+
+/* ---------- Prototype controls ---------- */
+function jump(v){
+  closeFs(); closeSheet();
+  if (v === 'doubt' || v === 'doubt-empty'){ doubts = v === 'doubt-empty' ? [] : sampleDoubts(); renderDoubt(); openTab('doubt'); }
+  if (v === 'ai'){ chat = [greeting()]; renderChat(); openTab('ai'); }
+  if (v === 'ai-answer'){ chat = [greeting(), { ai:false, text:'Explain the wave equation', t:'09:42' }, { ai:true, html:answers.equation, t:'09:42' }]; openTab('ai'); renderChat(); }
+  if (v.startsWith('mcq')){
+    Object.assign(mcq, { view:'init', diff:'medium', n:10, i:0, sel:{}, checked:new Set(), hints:new Set() });
+    if (v === 'mcq-loading') mcq.view = 'loading';
+    if (v === 'mcq-q'){ Object.assign(mcq, { view:'run', i:2, sel:{0:1, 1:1, 2:2} }); mcq.checked = new Set([0,1]); mcq.hints = new Set([2]); }
+    if (v === 'mcq-checked'){ Object.assign(mcq, { view:'run', i:4, sel:{0:1,1:1,2:2,3:0,4:0} }); mcq.checked = new Set([0,1,2,3,4]); }
+    if (v === 'mcq-done'){ Object.assign(mcq, { view:'done', n:5, sel:{0:1,1:1,2:2,3:1,4:0} }); }
+    renderMcq(); openTab('mcq');
+    if (v === 'mcq-options') optionsSheet();
+  }
+}
+const device = $('#device');
+function fitDevice(){
+  if (app.classList.contains('tablet') && innerWidth > 600)
+    device.style.zoom = Math.min(1, (innerWidth - 240 - 32 - 48 - 16) / 1296, (innerHeight - 48) / 816).toFixed(3);
+  else device.style.zoom = 1;
+}
+addEventListener('resize', fitDevice);
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  const ctl = seg.dataset.ctl, v = b.dataset.v;
+  if (ctl === 'theme') app.dataset.theme = v;
+  if (ctl === 'device'){ app.classList.toggle('phone', v === 'phone'); app.classList.toggle('tablet', v === 'tablet'); setFull(false); fitDevice(); }
+  if (ctl === 'jump') jump(v);
+}));
+
+renderTabs(); renderDoubt(); renderChat(); renderMcq();
+const P = new URLSearchParams(location.search);
+if (P.get('device')) document.querySelector(`[data-ctl=device] [data-v=${P.get('device')}]`)?.click();
+if (P.get('theme')) document.querySelector(`[data-ctl=theme] [data-v=${P.get('theme')}]`)?.click();
+else if (matchMedia('(prefers-color-scheme: dark)').matches) document.querySelector('[data-ctl=theme] [data-v=dark]').click();
+if (P.get('view')) document.querySelector(`[data-ctl=jump] [data-v=${P.get('view')}]`)?.click();
+
+const pill = $('#proto-pill'), panel = $('#proto-panel');
+pill.addEventListener('click', () => { const o = panel.classList.toggle('open'); pill.setAttribute('aria-expanded', o); });
+document.addEventListener('click', e => { if (!panel.contains(e.target) && e.target !== pill) { panel.classList.remove('open'); pill.setAttribute('aria-expanded', false); } });
+</script>
+</body>
+</html>
