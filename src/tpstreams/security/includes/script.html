@@ -3,14 +3,13 @@
      Product names map to the PRD like this:
        Off = Disabled, Standard = Compatible, Strict = Enforced.
        Protected = shielded, Protecting = shielding, Couldn't protect = failed,
-       Not protected yet = not shielded, Can't be protected = excluded. */
+       Not protected yet = not shielded. Excluded videos (no DRM, CMAF) aren't counted or shown. */
   const NOT_SUPPORTED = { noDrm: 38, newFormat: 8 };
 
   // One entry per step of the journey. eligible = videos that can be protected.
   const STATES = {
     onboarding:       { mode: 'off',      eligible: 1238, protected: 0,    protecting: 0,   failed: 0,  older: 'none' },
     turned_on:        { mode: 'standard', eligible: 1238, protected: 18,   protecting: 0,   failed: 0,  older: 'none' },
-    requested:        { mode: 'standard', eligible: 1238, protected: 18,   protecting: 0,   failed: 0,  older: 'requested' },
     protecting:       { mode: 'standard', eligible: 1238, protected: 774,  protecting: 120, failed: 3,  older: 'running' },
     failed:           { mode: 'standard', eligible: 1238, protected: 1226, protecting: 0,   failed: 12, older: 'done' },
     ready:            { mode: 'standard', eligible: 1238, protected: 1238, protecting: 0,   failed: 0,  older: 'done' },
@@ -23,19 +22,20 @@
     error:            { mode: 'standard', eligible: 0,    protected: 0,    protecting: 0,   failed: 0 },
   };
 
+  // PRD: failed videos can be listed and retried. The error text (manifest_shield_error) is shown to staff only; no failure time is stored.
   const FAILED_VIDEOS = [
-    { title: 'Product walkthrough — March release', reason: 'A video file is missing from storage', when: '2 Dec, 9:14 AM' },
-    { title: 'Customer interview: Northwind', reason: 'Took too long. Trying again usually works.', when: '2 Dec, 9:11 AM' },
-    { title: 'Keynote 2025 — full recording', reason: 'A video file is missing from storage', when: '2 Dec, 9:02 AM' },
-    { title: 'Onboarding: setting up your account', reason: 'Something went wrong on our side', when: '2 Dec, 8:57 AM' },
-    { title: 'Webinar: pricing Q&A', reason: 'Took too long. Trying again usually works.', when: '2 Dec, 8:49 AM' },
-    { title: 'Team offsite highlights', reason: 'A video file is missing from storage', when: '2 Dec, 8:40 AM' },
-    { title: 'How to export reports', reason: 'Took too long. Trying again usually works.', when: '2 Dec, 8:33 AM' },
-    { title: 'Behind the scenes: studio tour', reason: 'Something went wrong on our side', when: '2 Dec, 8:31 AM' },
-    { title: 'Panel talk: future of streaming', reason: 'A video file is missing from storage', when: '2 Dec, 8:22 AM' },
-    { title: 'Release notes video — v4.2', reason: 'Took too long. Trying again usually works.', when: '2 Dec, 8:15 AM' },
-    { title: 'Live concert replay — night 2', reason: 'A video file is missing from storage', when: '2 Dec, 8:09 AM' },
-    { title: 'Support training: refunds', reason: 'Something went wrong on our side', when: '2 Dec, 8:02 AM' },
+    { title: 'Product walkthrough — March release', error: 'Missing file: 720p/video_720p_17.mp4' },
+    { title: 'Customer interview: Northwind', error: 'Transcoder returned no protected manifest' },
+    { title: 'Keynote 2025 — full recording', error: 'Missing file: audio/audio_204.mp4' },
+    { title: 'Onboarding: setting up your account', error: 'Missing file: 720p/video_720p_17.mp4' },
+    { title: 'Webinar: pricing Q&A', error: 'Transcoder returned no protected manifest' },
+    { title: 'Team offsite highlights', error: 'Missing file: audio/audio_204.mp4' },
+    { title: 'How to export reports', error: 'Missing file: 720p/video_720p_17.mp4' },
+    { title: 'Behind the scenes: studio tour', error: 'Transcoder returned no protected manifest' },
+    { title: 'Panel talk: future of streaming', error: 'Missing file: audio/audio_204.mp4' },
+    { title: 'Release notes video — v4.2', error: 'Missing file: 720p/video_720p_17.mp4' },
+    { title: 'Live concert replay — night 2', error: 'Transcoder returned no protected manifest' },
+    { title: 'Support training: refunds', error: 'Missing file: audio/audio_204.mp4' },
   ];
 
   const NOT_SUPPORTED_VIDEOS = {
@@ -124,7 +124,6 @@
       get headline() {
         return {
           turned_on: 'New videos are protected',
-          requested: 'Your older videos are next',
           protecting: 'Protecting your older videos',
           failed: this.n(this.s.failed) + ' videos couldn’t be protected',
           ready: 'All your videos are protected',
@@ -138,10 +137,9 @@
       get subline() {
         const left = this.n(this.waiting);
         return {
-          turned_on: left + ' older videos can still be downloaded. Protect them next.',
-          requested: 'You asked us on 2 Dec. We’ll start within 1 working day and email you when it’s done.',
+          turned_on: left + ' older DRM videos can still be downloaded. Protect them next.',
           protecting: this.percent + '% done. Videos keep playing while we work.',
-          failed: this.isStaff ? 'Everything else is protected. Retry these, or check each reason.' : 'Everything else is protected. Our team is already looking into these.',
+          failed: 'Everything else is protected. Retry these, or check why each one failed.',
           ready: 'Download tools can’t save them. For the strongest protection, switch to Strict once your apps are updated.',
           strict_requested: this.isStaff ? 'The owner asked to switch to Strict on 3 Dec.' : 'You asked us to switch to Strict on 3 Dec. We’ll confirm with you before we do.',
           cleanup: 'Removing the last unprotected copies. Videos keep playing on up-to-date apps.',
@@ -164,11 +162,6 @@
       turnOn() {
         this.go('turned_on');
         this.toast('Download protection is on', 'New videos are protected from now on.');
-      },
-      requestOlder() {
-        this.$dispatch('close-modal-request-older');
-        this.go('requested');
-        this.toast('Request sent', 'We’ll email you when your older videos are protected.');
       },
       startOlder() {
         this.go('protecting');
