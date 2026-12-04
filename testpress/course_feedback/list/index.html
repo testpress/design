@@ -25,16 +25,7 @@
     display: block;
   }
 </style>
-
-<link rel="stylesheet" href="/node_modules/apexcharts/dist/apexcharts.css">
-<style type="text/css">
-  .apexcharts-tooltip.apexcharts-theme-light {
-    background-color: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-  }
-</style>
-
+ 
 
   <script defer src="https://unpkg.com/alpinejs@3.4.2/dist/cdn.min.js"></script>
     <script src="/node_modules/preline/dist/preline.js"></script>
@@ -584,7 +575,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-2498">
+         aria-describedby="tooltip-6125">
       
           <a href="/messages/admin/" class="relative shrink-0 h-8 w-8 inline-flex justify-center items-center border border-transparent text-gray-500 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700 focus:bg-gray-100 dark:focus:bg-neutral-700 rounded-full disabled:opacity-50 disabled:pointer-events-none focus:outline-none" aria-label="Messages">
             <i data-lucide="message-square" class="shrink-0 size-4"></i>
@@ -602,7 +593,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-2498"
+         id="tooltip-6125"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -941,8 +932,7 @@
                  Breakdown of all ratings received
                 </p>
                   <div class="pt-4">
-    <!-- Apex Bar Chart -->
-    <div id="rating-chart" class="min-h-[365px] -mx-2"></div>
+        <div id="rating-chart" class="h-80 -mx-2"></div>
   </div>
            </div>
                      <div class="p-5 flex flex-col bg-white border border-gray-200 shadow-2xs rounded-xl dark:bg-neutral-800 dark:border-neutral-700">
@@ -957,17 +947,17 @@
   <div class="inline-flex items-center">
     <span class="size-2.5 inline-block bg-blue-600 rounded-sm me-2"></span>
     <span class="text-[13px] text-gray-600 dark:text-neutral-400">
-      Average Rating
+      Average rating
     </span>
   </div>
   <div class="inline-flex items-center">
     <span class="size-2.5 inline-block bg-green-500 rounded-sm me-2"></span>
     <span class="text-[13px] text-gray-600 dark:text-neutral-400">
-      Response Count
+      Responses
     </span>
   </div>
 </div>
-    <div id="rating-over-time" class="min-h-[320px] -mx-2"></div>
+    <div id="rating-over-time" class="h-72 -mx-2"></div>
   </div>
            </div>
            </div>
@@ -1150,7 +1140,7 @@
       class="p-5 space-y-4 flex flex-col bg-white border border-gray-200  rounded-xl dark:bg-neutral-800 dark:border-neutral-700">
       <div x-data="{ activeTab: 'all' }"
         class=" flex justify-between border-b border-gray-200  dark:border-neutral-700 overflow-x-auto">
-        <nav class="flex gap-x-3" role="tablist" aria-orientation="horizontal">
+        <nav class="--prevent-on-load-init flex gap-x-3" role="tablist" aria-orientation="horizontal">
           <!-- All -->
           <button @click="activeTab = 'all'" :class="activeTab === 'all'
         ? 'font-semibold border-emerald-500 text-emerald-500'
@@ -3460,388 +3450,140 @@
   </div>
 
   
-<script src="https://preline.co/pro/assets/vendor/lodash/lodash.min.js"></script>
-<script src="https://preline.co/pro/assets/vendor/apexcharts/dist/apexcharts.min.js"></script>
-<script src="https://preline.co/pro/assets/js/hs-apexcharts-helpers.js"></script>
 
-
+<script src="/node_modules/echarts/dist/echarts.min.js"></script>
 <script>
-  window.addEventListener('load', () => {
-    // Apex Bar Chart
-    (function () {
-      buildChart('#rating-chart', (mode) => ({
-        chart: {
-          type: 'bar',
-          height: 350,
-          toolbar: {
-            show: false
-          },
-          zoom: {
-            enabled: false
-          }
+  (function () {
+    const dark = () => document.documentElement.classList.contains('dark');
+    const theme = () => dark()
+      ? { text: '#a3a3a3', line: '#404040', tipBg: '#262626', tipText: '#e5e5e5', bar: '#3b82f6', avg: '#3b82f6', res: '#22c55e' }
+      : { text: '#9ca3af', line: '#e5e7eb', tipBg: '#ffffff', tipText: '#1f2937', bar: '#2563eb', avg: '#2563eb', res: '#22c55e' };
+    const font = { fontFamily: 'Inter, ui-sans-serif, system-ui', fontSize: 12 };
+
+    function tooltip(t) {
+      return {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow', shadowStyle: { color: dark() ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)' } },
+        backgroundColor: t.tipBg,
+        borderColor: t.line,
+        textStyle: { ...font, color: t.tipText },
+        extraCssText: 'border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,0.08);',
+      };
+    }
+
+    // Rating distribution of the default "Overall rating" question
+    const ratings = { labels: ['5 stars', '4 stars', '3 stars', '2 stars', '1 star'], counts: [82, 48, 18, 6, 2] };
+    const totalRatings = ratings.counts.reduce((a, b) => a + b, 0);
+
+    function distributionOption() {
+      const t = theme();
+      return {
+        grid: { left: 8, right: 8, top: 24, bottom: 8, containLabel: true },
+        tooltip: {
+          ...tooltip(t),
+          formatter: (p) => `<b>${p[0].name}</b><br>${p[0].value} responses · ${Math.round((p[0].value / totalRatings) * 100)}%`,
         },
+        xAxis: {
+          type: 'category', data: ratings.labels,
+          axisLine: { show: false }, axisTick: { show: false },
+          axisLabel: { ...font, color: t.text },
+        },
+        yAxis: {
+          type: 'value', minInterval: 1,
+          splitLine: { lineStyle: { color: t.line, type: 'dashed' } },
+          axisLabel: { ...font, color: t.text },
+        },
+        series: [{
+          type: 'bar', data: ratings.counts, barMaxWidth: 48,
+          itemStyle: { color: t.bar, borderRadius: [2, 2, 0, 0] },
+        }],
+      };
+    }
+
+    // Average overall rating and number of ratings per period
+    const trend = {
+      periods: ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5', 'Week 6', 'Week 7'],
+      average: [3.8, 4.0, 4.2, 4.1, 4.4, 4.5, 4.3],
+      responses: [12, 18, 22, 25, 28, 31, 20],
+    };
+
+    function trendOption() {
+      const t = theme();
+      return {
+        grid: { left: 8, right: 8, top: 32, bottom: 8, containLabel: true },
+        tooltip: {
+          ...tooltip(t),
+          axisPointer: { type: 'line', lineStyle: { color: t.line } },
+          formatter: (p) => {
+            const avg = p.find((s) => s.seriesName === 'Average rating');
+            const res = p.find((s) => s.seriesName === 'Responses');
+            return `<b>${p[0].name}</b><br>Average rating: ${avg && avg.value != null ? avg.value.toFixed(1) : '—'}<br>Responses: ${res ? res.value : 0}`;
+          },
+        },
+        xAxis: {
+          type: 'category', data: trend.periods,
+          axisLine: { show: false }, axisTick: { show: false },
+          axisLabel: { ...font, color: t.text },
+        },
+        yAxis: [
+          {
+            type: 'value', name: 'Rating', min: 0, max: 5, interval: 1,
+            nameTextStyle: { ...font, color: t.text, align: 'left' },
+            splitLine: { lineStyle: { color: t.line, type: 'dashed' } },
+            axisLabel: { ...font, color: t.text },
+          },
+          {
+            type: 'value', name: 'Responses', minInterval: 1,
+            nameTextStyle: { ...font, color: t.text, align: 'right' },
+            splitLine: { show: false },
+            axisLabel: { ...font, color: t.text },
+          },
+        ],
+        // Same look as the original design: two curved lines, rating solid, responses dashed
         series: [
           {
-            name: 'Responses',
-            data: [82, 48, 18, 6, 2]
-          }
+            name: 'Average rating', type: 'line', yAxisIndex: 0, data: trend.average,
+            smooth: true, showSymbol: false, connectNulls: false,
+            lineStyle: { width: 4, color: t.avg }, itemStyle: { color: t.avg },
+          },
+          {
+            name: 'Responses', type: 'line', yAxisIndex: 1, data: trend.responses,
+            smooth: true, showSymbol: false,
+            lineStyle: { width: 4, type: [10, 10], color: t.res }, itemStyle: { color: t.res },
+          },
         ],
-        fill: {
-          pattern: {
-            width: 6,
-            height: 6,
-            strokeWidth: 2
-          }
-        },
-        grid: {
-          strokeDashArray: 3,
-        },
-        plotOptions: {
-          bar: {
-            horizontal: false,
-            columnWidth: '95%',
-            borderRadius: 2,
-          }
-        },
-        legend: {
-          show: false
-        },
-        dataLabels: {
-          enabled: false
-        },
-        stroke: {
-          show: true,
-          width: 3,
-          colors: ['transparent']
-        },
-        xaxis: {
-          categories: [
-            '5 Star',
-            '4 Stars',
-            '3 Stars',
-            '2 Stars',
-            '1 Star'
-          ],
-          axisBorder: {
-            show: false
-          },
-          axisTicks: {
-            show: false
-          },
-          crosshairs: {
-            show: false
-          },
-          labels: {
-            style: {
-              colors: 'oklch(0.707 0.022 261.325)',
-              fontSize: '13px',
-              fontFamily: 'Inter, ui-sans-serif',
-              fontWeight: 400
-            },
-            offsetX: -2
-          }
-        },
-        yaxis: {
-          labels: {
-            align: 'left',
-            minWidth: 0,
-            maxWidth: 140,
-            style: {
-              colors: 'oklch(0.707 0.022 261.325)',
-              fontSize: '13px',
-              fontFamily: 'Inter, ui-sans-serif',
-              fontWeight: 400
-            },
-            formatter: (value) => value >= 1000 ? `${value / 1000}k` : value
-          }
-        },
-        tooltip: {
-          custom: function (props) {
-            const { categories } = props.ctx.opts.xaxis;
-            const { dataPointIndex } = props;
+      };
+    }
 
-            return buildTooltip(props, {
-              title: categories[dataPointIndex],
-              mode,
-              hasCategory: false,
-              hasTextLabel: true,
-              wrapperExtClasses: 'min-w-28',
-              labelDivider: ':',
-              labelExtClasses: 'ms-2',
-              valuePrefix: '',
-            });
-          }
-        },
-        states: {
-          hover: {
-            filter: {
-              type: 'darken',
-              value: 0.9
-            }
-          }
-        },
-        responsive: [{
-          breakpoint: 568,
-          options: {
-            chart: {
-              height: 300
-            },
-            stroke: {
-              width: 8
-            },
-            responsive: [{
-              breakpoint: 568,
-              options: {
-                chart: {
-                  height: 300
-                },
-                stroke: {
-                  width: 8
-                },
-                labels: {
-                  style: {
-                    colors: 'oklch(0.707 0.022 261.325)',
-                    fontSize: '11px',
-                    fontFamily: 'Inter, ui-sans-serif',
-                    fontWeight: 400
-                  },
-                  offsetX: -2
-                },
-                yaxis: {
-                  labels: {
-                    align: 'left',
-                    minWidth: 0,
-                    maxWidth: 140,
-                    style: {
-                      colors: 'oklch(0.707 0.022 261.325)',
-                      fontSize: '11px',
-                      fontFamily: 'Inter, ui-sans-serif',
-                      fontWeight: 400
-                    },
-                    formatter: (value) => value >= 1000 ? `${value / 1000}k` : value
-                  }
-                },
-              },
-            }]
-          },
-        }]
-      }), {
-        colors: [
-          'oklch(0.55 0.25 250)'
-        ],
-        grid: {
-          borderColor: 'oklch(0.928 0.006 264.531)'
-        },
-        xaxis: {
-          labels: {
-            style: {
-              colors: 'oklch(0.707 0.022 261.325)'
-            }
-          }
-        },
-        yaxis: {
-          labels: {
-            style: {
-              colors: 'oklch(0.707 0.022 261.325)'
-            }
-          }
-        }
-      }, {
-        colors: [
-          'oklch(0.55 0.25 250)'
-        ],
-        grid: {
-          borderColor: 'oklch(0.371 0 0)'
-        },
-        xaxis: {
-          labels: {
-            style: {
-              colors: 'oklch(0.556 0 0)',
-            }
-          }
-        },
-        yaxis: {
-          labels: {
-            style: {
-              colors: 'oklch(0.556 0 0)'
-            }
-          }
-        }
-      });
-    })();
-  });
-</script>
-<script>
-  window.addEventListener('load', () => {
-    // Apex Curved Line Charts
-    (function () {
-      const responsesData = [12, 18, 22, 25, 28, 31, 20]; // update this array as needed
-      const maxResponse = Math.max(...responsesData);
-      // Always show up to 8 y-axis ticks, rounded up to nearest 5 or 10
-      let step;
-      if (maxResponse <= 40) {
-        step = 5;
-      } else if (maxResponse <= 80) {
-        step = 10;
-      } else {
-        step = Math.ceil(maxResponse / 8 / 5) * 5;
+    const charts = [];
+    function mount(id, build) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (typeof echarts === 'undefined') {
+        // Visible instead of a silent blank card if the chart script ever fails to load
+        el.innerHTML = '<p class="py-24 text-center text-sm text-gray-500">Chart could not load. Refresh the page.</p>';
+        console.error('ECharts did not load for #' + id);
+        return;
       }
-      const maxY = Math.ceil(maxResponse / step) * step;
-      const tickAmount = Math.min(8, Math.floor(maxY / step));
+      const chart = echarts.init(el, null, { renderer: 'svg' });
+      chart.setOption(build());
+      charts.push({ chart, build });
+    }
 
-      buildChart('#rating-over-time', (mode) => ({
-        chart: {
-          height: 300,
-          type: 'line',
-          toolbar: {
-            show: false
-          },
-          zoom: {
-            enabled: false
-          }
-        },
-        series: [
-          {
-            name: 'Average Rating',
-            data: [3.8, 4.0, 4.2, 4.1, 4.4, 4.5, 4.3]
-          },
-          {
-            name: 'Responses',
-            data: responsesData
-          }
-        ],
-        dataLabels: {
-          enabled: false
-        },
-        stroke: {
-          curve: 'smooth',
-          width: [4, 4],
-          dashArray: [0, 10] // solid for blue, dashed for green
-        },
-        title: {
-          show: false
-        },
-        legend: {
-          show: false
-        },
-        xaxis: {
-          type: 'category',
-          categories: [
-            'Week 1',
-            'Week 2',
-            'Week 3',
-            'Week 4',
-            'Week 5',
-            'Week 6',
-            'Week 7'
-          ],
-          axisBorder: {
-            show: false
-          },
-          axisTicks: {
-            show: false
-          },
-          tooltip: {
-            enabled: false
-          },
-          labels: {
-            show: true,
-            style: {
-              colors: 'oklch(0.707 0.022 261.325)',
-              fontSize: '13px',
-              fontFamily: 'Inter, ui-sans-serif',
-              fontWeight: 400
-            },
-            offsetX: 2,
-            offsetY: 4,
+    function init() {
+      mount('rating-chart', distributionOption);
+      mount('rating-over-time', trendOption);
+      window.addEventListener('resize', () => charts.forEach((c) => c.chart.resize()));
+      // Re-colour when the theme toggles
+      new MutationObserver(() => charts.forEach((c) => c.chart.setOption(c.build(), true)))
+        .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    }
 
-            // Show all week labels
-            formatter: function (value, index) {
-              return value;
-            }
-          }
-        },
-        yaxis: {
-          min: 0,
-          max: maxY,
-          tickAmount: tickAmount,
-          labels: {
-            align: 'left',
-            minWidth: 0,
-            maxWidth: 140,
-            style: {
-              colors: 'oklch(0.707 0.022 261.325)',
-              fontSize: '13px',
-              fontFamily: 'Inter, ui-sans-serif',
-              fontWeight: 400
-            },
-            offsetX: -2,
-            formatter: (value) => {
-              // Show only multiples of step up to maxY, max 8 values
-              if (value % step === 0 && value <= maxY) return value;
-              return '';
-            }
-          }
-        },
-        tooltip: {
-          custom: function (props) {
-            const { categories } = props.ctx.opts.xaxis;
-            const { dataPointIndex } = props;
-            const title = categories[dataPointIndex];
-
-            return buildTooltip(props, {
-              title: title,
-              mode,
-              hasTextLabel: true,
-              wrapperExtClasses: 'min-w-36',
-              labelDivider: ':',
-              labelExtClasses: 'ms-2',
-              valuePrefix: '',
-            });
-          }
-        },
-      }), {
-        colors: ['#2563EB', '#22c55e'], // blue for Average Rating, green for Responses
-        xaxis: {
-          labels: {
-            style: {
-              colors: '#9ca3af',
-            }
-          }
-        },
-        yaxis: {
-          labels: {
-            style: {
-              colors: '#9ca3af'
-            }
-          }
-        },
-        grid: {
-          borderColor: '#e5e7eb'
-        }
-      }, {
-        colors: ['#3b82f6', '#22c55e'],
-        xaxis: {
-          labels: {
-            style: {
-              colors: '#a3a3a3',
-            }
-          }
-        },
-        yaxis: {
-          labels: {
-            style: {
-              colors: '#a3a3a3'
-            }
-          }
-        },
-        grid: {
-          borderColor: '#404040'
-        }
-      });
-    })();
-  });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  })();
 </script>
+
 <script src="https://preline.co/assets/vendor/nouislider/dist/nouislider.min.js"></script>
 <script src="https://preline.co/assets/vendor/clipboard/dist/clipboard.min.js"></script>
 <script src="https://preline.co/assets/js/hs-copy-clipboard-helper.js"></script>
