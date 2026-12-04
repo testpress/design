@@ -1,0 +1,117 @@
+{% from "../../../../ui-system/components/modal.html" import modal %}
+{% set question_footer %}
+<div class="flex items-center justify-end gap-x-2">
+  <p x-show="tried && errorCount" x-cloak class="me-auto text-sm text-red-600" x-text="errorCount === 1 ? 'Fix 1 problem to save' : 'Fix ' + errorCount + ' problems to save'"></p>
+  <button type="button" @click="open = false" class="py-2 px-3 inline-flex items-center text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-700">Cancel</button>
+  <button type="button" @click="if (save()) open = false" class="py-2 px-3 inline-flex items-center text-sm font-medium rounded-lg border border-transparent bg-primary-600 text-white hover:bg-primary-700" x-text="form && form.id ? 'Save' : 'Add question'"></button>
+</div>
+{% endset %}
+
+{% call modal(id="feedback-question", title="Question", title_x_text="form && form.id ? 'Edit question' : 'Add question'", size="lg", footer=question_footer, mobile_fullscreen=true) %}
+<template x-if="form">
+  <div class="space-y-6">
+
+    <!-- Type -->
+    <div>
+      <p class="mb-2 text-sm font-medium text-gray-800 dark:text-neutral-200">Type</p>
+      <div class="grid grid-cols-3 gap-1 p-1 rounded-lg bg-gray-100 dark:bg-neutral-700" role="radiogroup" aria-label="Question type">
+        <template x-for="t in types" :key="t.id">
+          <button type="button" role="radio" :aria-checked="form.type === t.id"
+                  @click="if (!typeLocked) form.type = t.id"
+                  :disabled="!!(typeLocked && form.type !== t.id)"
+                  :class="form.type === t.id ? 'bg-white text-gray-800 shadow-sm dark:bg-neutral-900 dark:text-neutral-100' : 'text-gray-600 hover:text-gray-800 dark:text-neutral-300'"
+                  class="py-1.5 px-2 rounded-md text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-600"
+                  x-text="t.label"></button>
+        </template>
+      </div>
+      <p x-show="form.isDefault" class="mt-2 text-xs text-gray-500 dark:text-neutral-400">The overall rating question stays a required Rating question.</p>
+      <p x-show="!form.isDefault && form.answers > 0" class="mt-2 text-xs text-gray-500 dark:text-neutral-400">
+        <span x-text="form.answers"></span> students have answered, so the type can't change. To ask it differently, delete it and add a new question.
+      </p>
+    </div>
+
+    <!-- Question -->
+    <div>
+      <label for="fq-question" class="mb-2 block text-sm font-medium text-gray-800 dark:text-neutral-200">Question</label>
+      <textarea id="fq-question" x-model="form.question" rows="2" autofocus
+                :class="questionError ? 'border-red-500 focus:border-red-500 focus:ring-red-500' : 'border-gray-200 focus:border-primary-500 focus:ring-primary-500 dark:border-neutral-700'"
+                class="py-2 px-3 block w-full rounded-lg text-sm placeholder:text-gray-400 dark:bg-neutral-900 dark:text-neutral-200"
+                placeholder="e.g. How have you prepared for the exam?"></textarea>
+      <p x-show="questionError" class="mt-1.5 text-xs text-red-600" x-text="questionError"></p>
+    </div>
+
+    <!-- Options (Single choice) -->
+    <div x-show="isSingle()">
+      <div class="mb-2 flex items-baseline justify-between gap-x-3">
+        <p class="text-sm font-medium text-gray-800 dark:text-neutral-200">Options</p>
+        <p class="text-xs text-gray-500 dark:text-neutral-400 tabular-nums"><span x-text="form.options.length"></span> of <span x-text="MAX_OPTIONS"></span></p>
+      </div>
+      <p x-show="hasLockedOptions" class="mb-3 text-xs text-gray-500 dark:text-neutral-400">
+        Options students picked can't be renamed or removed. You can still reorder them and add new ones.
+      </p>
+
+      <ol id="fq-options" class="space-y-2">
+        <template x-for="(o, i) in form.options" :key="o.key">
+          <li data-sort>
+            <div class="flex items-center gap-x-2">
+              <button type="button" data-option-handle class="shrink-0 cursor-grab text-gray-400 hover:text-gray-600 dark:text-neutral-500" aria-label="Drag to reorder">
+                <svg class="size-4" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+              </button>
+              <span class="shrink-0 size-4 rounded-full border-2 border-gray-300 dark:border-neutral-600" aria-hidden="true"></span>
+
+              <!-- Answered: read-only text with its answer count -->
+              <template x-if="o.answers > 0">
+                <div class="grow min-w-0 flex items-center justify-between gap-x-3 py-2 px-3 rounded-lg bg-gray-50 dark:bg-neutral-900">
+                  <span class="text-sm text-gray-800 dark:text-neutral-200 break-words" x-text="o.text"></span>
+                  <span class="shrink-0 inline-flex items-center gap-x-1 text-xs text-gray-500 dark:text-neutral-400 tabular-nums">
+                    <svg class="size-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    <span x-text="o.answers + (o.answers === 1 ? ' answer' : ' answers')"></span>
+                  </span>
+                </div>
+              </template>
+
+              <!-- Not answered yet: editable and removable -->
+              <template x-if="!o.answers">
+                <input type="text" x-model="o.text" @blur="trim(o)" @keydown.enter.prevent="addOption()" :maxlength="MAX_CHARS"
+                       :placeholder="'Option ' + (i + 1)" :aria-label="'Option ' + (i + 1)"
+                       :class="optionError(o, i) ? 'border-red-500 focus:border-red-500 focus:ring-red-500' : 'border-gray-200 focus:border-primary-500 focus:ring-primary-500 dark:border-neutral-700'"
+                       class="grow min-w-0 py-2 px-3 rounded-lg text-sm placeholder:text-gray-400 dark:bg-neutral-900 dark:text-neutral-200">
+              </template>
+
+              <button type="button" @click="removeOption(o)" :disabled="!!o.answers" :class="o.answers > 0 && 'invisible'"
+                      class="shrink-0 size-8 inline-flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-neutral-700" :aria-label="'Remove option ' + (i + 1)">
+                <svg class="size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>
+            <div class="ps-12 pe-10 flex justify-between gap-x-3" x-show="optionError(o, i) || o.text.length > MAX_CHARS - 60">
+              <p class="mt-1 text-xs text-red-600" x-text="optionError(o, i)"></p>
+              <p x-show="o.text.length > MAX_CHARS - 60" class="mt-1 text-xs tabular-nums" :class="o.text.length >= MAX_CHARS ? 'text-red-600' : 'text-gray-500'" x-text="o.text.length + '/' + MAX_CHARS"></p>
+            </div>
+          </li>
+        </template>
+      </ol>
+
+      <div class="mt-3 ps-12 flex items-center gap-x-3">
+        <button type="button" @click="addOption()" :disabled="form.options.length >= MAX_OPTIONS"
+                class="inline-flex items-center gap-x-1.5 text-sm font-medium text-primary-700 hover:text-primary-800 disabled:text-gray-400 disabled:cursor-not-allowed dark:text-primary-500">
+          <svg class="size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          Add option
+        </button>
+        <span x-show="form.options.length >= MAX_OPTIONS" class="text-xs text-gray-500">20 options is the limit</span>
+      </div>
+      <p x-show="countError" class="mt-2 ps-12 text-xs text-red-600" x-text="countError"></p>
+    </div>
+
+    <!-- Required -->
+    <label class="flex items-center gap-x-3" :class="form.isDefault ? 'cursor-not-allowed' : 'cursor-pointer'">
+      <span class="relative inline-block w-11 h-6 shrink-0">
+        <input type="checkbox" class="peer sr-only" x-model="form.required" :disabled="!!form.isDefault">
+        <span class="absolute inset-0 bg-gray-200 rounded-full transition-colors peer-checked:bg-primary-600 peer-disabled:opacity-50 dark:bg-neutral-700"></span>
+        <span class="absolute top-1/2 start-0.5 -translate-y-1/2 size-5 bg-white rounded-full shadow-sm transition-transform peer-checked:translate-x-full"></span>
+      </span>
+      <span class="text-sm text-gray-800 dark:text-neutral-200">Students must answer</span>
+    </label>
+
+  </div>
+</template>
+{% endcall %}

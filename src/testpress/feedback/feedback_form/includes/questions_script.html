@@ -1,0 +1,164 @@
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+<script>
+  // Sortable moves DOM nodes that Alpine's x-for owns. Put the node back, then reorder the array,
+  // so Alpine stays the only thing that changes the list. Sortable's indexes skip the <template>.
+  function sortInto(el, getList, handle) {
+    return new Sortable(el, {
+      animation: 150,
+      handle,
+      draggable: '[data-sort]',
+      ghostClass: 'opacity-40',
+      onEnd(evt) {
+        const { item, from, oldIndex, newIndex } = evt;
+        if (oldIndex === newIndex) return;
+        from.removeChild(item);
+        from.insertBefore(item, from.children[oldIndex + 1] || null);
+        const list = getList();
+        list.splice(newIndex, 0, list.splice(oldIndex, 1)[0]);
+      },
+    });
+  }
+
+  let optionKey = 100;
+  const opt = (text, answers = 0) => ({ key: ++optionKey, text, original: text, answers });
+
+  function feedbackQuestions() {
+    return {
+      is_enabled: true,
+      navigationTab: 'question',
+      search: '',
+
+      // NISM's three sample questions sit alongside the existing Rating and Text questions.
+      rows: [
+        { id: 1, question: 'Overall rating for the course', type: 'rating', required: true, isDefault: true, answers: 156, options: [] },
+        { id: 2, question: 'How have you prepared for the exam?', type: 'single_choice', required: true, answers: 142,
+          options: [opt('Only NISM curated videos', 61), opt('Additional sources of information', 22), opt('Both a and b', 59), opt('Neither a or b', 0)] },
+        { id: 3, question: 'How would you rate the overall quality of the video content in terms of clarity, relevance, presentation, and effectiveness in explaining the concepts?', type: 'single_choice', required: true, answers: 138,
+          options: [opt('Poor', 3), opt('Fair', 14), opt('Good', 49), opt('Very Good', 47), opt('Excellent', 25)] },
+        { id: 4, question: 'How would you rate the overall difficulty level of the examination?', type: 'single_choice', required: false, answers: 0,
+          options: [opt('Easy'), opt('Moderate'), opt('Difficult'), opt('Very difficult')] },
+        { id: 5, question: 'Was the course content up to date?', type: 'text', required: true, answers: 98, options: [] },
+        { id: 6, question: 'Did you find the assignments helpful?', type: 'text', required: false, answers: 0, options: [] },
+      ],
+
+      types: [
+        { id: 'rating', label: 'Rating' },
+        { id: 'text', label: 'Text' },
+        { id: 'single_choice', label: 'Single choice' },
+      ],
+      typeLabel(t) { return (this.types.find((x) => x.id === t) || {}).label; },
+
+      MIN_OPTIONS: 2,
+      MAX_OPTIONS: 20,
+      MAX_CHARS: 512,
+
+      form: null,
+      tried: false,
+      deleting: null,
+
+      get filteredRows() {
+        const q = this.search.trim().toLowerCase();
+        return q ? this.rows.filter((r) => r.question.toLowerCase().includes(q)) : this.rows;
+      },
+
+      init() {
+        this.$nextTick(() => sortInto(this.$refs.questionList, () => this.rows, '[data-handle]'));
+      },
+
+      // ---- Add / edit ----
+      openAdd() {
+        this.form = { id: null, question: '', type: 'single_choice', required: false, isDefault: false, answers: 0, options: [opt(''), opt('')] };
+        this.openForm();
+      },
+      openEdit(row) {
+        this.form = JSON.parse(JSON.stringify(row));
+        if (!this.form.options.length) this.form.options = [opt(''), opt('')];
+        this.openForm();
+      },
+      openForm() {
+        this.tried = false;
+        this.$dispatch('open-modal-feedback-question');
+        this.$nextTick(() => {
+          const list = document.getElementById('fq-options');
+          if (list && !list._sortable) list._sortable = sortInto(list, () => this.form.options, '[data-option-handle]');
+        });
+      },
+
+      get typeLocked() { return this.form && (this.form.isDefault || this.form.answers > 0); },
+      get hasLockedOptions() { return this.form && this.form.options.some((o) => o.answers > 0); },
+      isSingle() { return this.form && this.form.type === 'single_choice'; },
+
+      addOption() {
+        if (this.form.options.length >= this.MAX_OPTIONS) return;
+        this.form.options.push(opt(''));
+        this.$nextTick(() => {
+          const inputs = document.getElementById('fq-options').querySelectorAll('input[type=text]');
+          inputs[inputs.length - 1].focus();
+        });
+      },
+      removeOption(o) {
+        if (o.answers > 0) return;
+        this.form.options = this.form.options.filter((x) => x.key !== o.key);
+      },
+      trim(o) { o.text = o.text.trim(); },
+
+      // ---- Validation (shown after the first Save, then live) ----
+      optionError(o, i) {
+        if (!this.tried || !this.isSingle()) return '';
+        const t = o.text.trim();
+        if (!t) return 'Enter the option or remove it';
+        const first = this.form.options.findIndex((x) => x.text.trim().toLowerCase() === t.toLowerCase());
+        if (first !== i) return `Same as option ${first + 1}`;
+        return '';
+      },
+      get questionError() { return this.tried && !this.form.question.trim() ? 'Enter the question' : ''; },
+      get countError() {
+        if (!this.tried || !this.isSingle()) return '';
+        // Empty rows already show their own error; this one is for too few rows
+        return this.form.options.length < this.MIN_OPTIONS ? `Add at least ${this.MIN_OPTIONS} options` : '';
+      },
+      get errorCount() {
+        if (!this.form) return 0;
+        let n = (this.questionError ? 1 : 0) + (this.countError ? 1 : 0);
+        if (this.isSingle()) this.form.options.forEach((o, i) => { if (this.optionError(o, i)) n++; });
+        return n;
+      },
+
+      save() {
+        this.tried = true;
+        this.form.question = this.form.question.trim();
+        this.form.options.forEach((o) => this.trim(o));
+        if (this.errorCount) return false;
+        const row = { ...this.form, options: this.isSingle() ? this.form.options.map((o) => ({ ...o, original: o.text })) : [] };
+        if (row.id) {
+          this.rows.splice(this.rows.findIndex((r) => r.id === row.id), 1, row);
+        } else {
+          row.id = Math.max(0, ...this.rows.map((r) => r.id)) + 1;
+          this.rows.push(row);
+        }
+        this.toast(row.id === this.form.id ? 'Question updated' : 'Question added');
+        return true;
+      },
+
+      // ---- Delete ----
+      askDelete(row) {
+        if (row.isDefault) return;
+        this.deleting = row;
+        this.$dispatch('open-modal-delete-question');
+      },
+      confirmDelete() {
+        if (!this.deleting) return;
+        this.rows = this.rows.filter((r) => r.id !== this.deleting.id);
+        this.toast('Question deleted');
+        this.deleting = null;
+      },
+
+      toastText: '',
+      toast(text) {
+        this.toastText = text;
+        clearTimeout(this._t);
+        this._t = setTimeout(() => (this.toastText = ''), 2500);
+      },
+    };
+  }
+</script>
