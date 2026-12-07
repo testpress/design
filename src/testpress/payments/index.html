@@ -1,0 +1,155 @@
+---
+tags: testpress
+student_view: Pending payments
+date: 2000-10-06
+new_student_page: true
+---
+
+{#
+  Student › Pending payments
+  Basecamp card: "Create a separate page to show all the pending installments for the user".
+  Pending installments only for now: installment plans that still need a payment
+  (UserInstallmentPlan status Pending / Overdue / Partially paid), each with Pay now.
+  Payment history (replacing the old /settings/orders/ page) is held back until it's
+  agreed with Shantanu; its row is kept in includes/history_row.html for that redesign.
+
+  Layout copied from the Preline Pro Payments Dashboard (Home): lists grouped under
+  small headings, transaction-style rows. Empty state from Payments Dashboard › Empty
+  States. Other states: "Prototype states" button, bottom right.
+
+  Row (testpress_python, apps/products/models.py › UserInstallmentPlan):
+    product      installment_plan.product title (a product can hold many courses)
+    installment  paid_installment_count + 1 of installment_plan.number_of_installments
+    amount       next_due_amount
+    due          next_due_date; status OVERDUE locks access to the product until paid
+#}
+
+{#
+  Schedule (modal from "View schedule"):
+    paid rows   UserInstallment.amount / paid_on
+    other rows  InstallmentPlan.installments price / due_date(); each installment has its own
+                price, so amounts can differ (Integrated shows a bigger first payment)
+    totals      plan price, sum of paid UserInstallments, UserInstallmentPlan.amount_due
+#}
+{% set overdue = [
+  { id: "mains", product: "Mains Focus Group 2026", installment: 2, total: 3, amount: "15,000", due_text: "Overdue by 6 days", overdue: true,
+    plan_total: "45,000", paid: "15,000", remaining: "30,000",
+    schedule: [
+      { amount: "15,000", state: "paid", text: "Paid on 1 Nov 2026" },
+      { amount: "15,000", state: "current", text: "Overdue by 6 days" },
+      { amount: "15,000", state: "later", text: "Due 1 Feb 2027" }
+    ] }
+] %}
+
+{% set due_today = [
+  { id: "ethics", product: "Ethics + Mentorship", installment: 3, total: 4, amount: "4,000", due_text: "Due today by 6:00 PM", due_today: true,
+    plan_total: "16,000", paid: "8,000", remaining: "8,000",
+    schedule: [
+      { amount: "4,000", state: "paid", text: "Paid on 7 Oct 2026" },
+      { amount: "4,000", state: "paid", text: "Paid on 7 Nov 2026" },
+      { amount: "4,000", state: "current", text: "Due today by 6:00 PM" },
+      { amount: "4,000", state: "later", text: "Due 7 Jan 2027" }
+    ] }
+] %}
+
+{% set upcoming = [
+  { id: "sociology", product: "Sociology Test Series", installment: 4, total: 4, amount: "2,500", due_text: "Due in 3 days",
+    plan_total: "10,000", paid: "7,500", remaining: "2,500",
+    schedule: [
+      { amount: "2,500", state: "paid", text: "Paid on 10 Sep 2026" },
+      { amount: "2,500", state: "paid", text: "Paid on 10 Oct 2026" },
+      { amount: "2,500", state: "paid", text: "Paid on 10 Nov 2026" },
+      { amount: "2,500", state: "current", text: "Due in 3 days" }
+    ] },
+  { id: "integrated", product: "Integrated Test Series 2027", installment: 2, total: 6, amount: "8,000", due_text: "Due 5 Jan 2027",
+    plan_total: "50,000", paid: "10,000", remaining: "40,000",
+    schedule: [
+      { amount: "10,000", state: "paid", text: "Paid on 5 Dec 2026" },
+      { amount: "8,000", state: "current", text: "Due 5 Jan 2027" },
+      { amount: "8,000", state: "later", text: "Due 5 Feb 2027" },
+      { amount: "8,000", state: "later", text: "Due 5 Mar 2027" },
+      { amount: "8,000", state: "later", text: "Due 5 Apr 2027" },
+      { amount: "8,000", state: "later", text: "Due 5 May 2027" }
+    ] }
+] %}
+
+{% extends "src/testpress/layout/student_layout.html" %}
+
+{% block main_content %}
+<div class="space-y-5 max-w-[85rem] mx-auto" x-data="{ state: 'overdue' }" @pp-state.window="state = $event.detail">
+  <div class="max-sm:ps-3 flex justify-between items-center gap-x-5">
+    <h2 class="inline-block text-lg font-semibold text-gray-800 dark:text-neutral-200">
+      Pending payments
+    </h2>
+  </div>
+
+  {#- Edge to edge on mobile: cancels the layout's p-2, no rounded corners or side borders. -#}
+  <div class="max-sm:-mx-2 p-5 bg-white border border-gray-200 shadow-sm rounded-xl max-sm:rounded-none max-sm:border-x-0 dark:bg-neutral-800 dark:border-neutral-700">
+    <div x-show="state !== 'none'">
+      <div class="mb-5" x-show="state === 'overdue'">
+        <div class="pb-2 text-sm text-gray-500 dark:text-neutral-400">
+          Overdue
+        </div>
+        <div class="-mx-3">
+          {% for item in overdue %}
+            {% include "./includes/payment_row.html" %}
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="mb-5" x-show="state === 'overdue' || state === 'today'">
+        <div class="pb-2 text-sm text-gray-500 dark:text-neutral-400">
+          Due today
+        </div>
+        <div class="-mx-3">
+          {% for item in due_today %}
+            {% include "./includes/payment_row.html" %}
+          {% endfor %}
+        </div>
+      </div>
+
+      <div>
+        <div class="pb-2 text-sm text-gray-500 dark:text-neutral-400">
+          Upcoming
+        </div>
+        <div class="-mx-3">
+          {% for item in upcoming %}
+            {% include "./includes/payment_row.html" %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Empty State (Preline Payments Dashboard › Empty States) -->
+    <div x-show="state === 'none'" x-cloak class="p-5 min-h-72 flex flex-col justify-center items-center text-center">
+      <svg class="w-48 mx-auto mb-4 text-gray-200 dark:text-neutral-700" width="178" height="90" viewBox="0 0 178 90" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="27" y="50.5" width="124" height="39" rx="7.5" class="fill-white opacity-30 dark:fill-neutral-800" />
+        <rect x="27" y="50.5" width="124" height="39" rx="7.5" stroke="currentColor" class="opacity-30" />
+        <rect x="34.5" y="58" width="24" height="24" rx="4" class="fill-gray-100 opacity-30 dark:fill-neutral-700" />
+        <rect x="66.5" y="61" width="60" height="6" rx="3" class="fill-gray-100 opacity-30 dark:fill-neutral-700" />
+        <rect x="66.5" y="73" width="77" height="6" rx="3" class="fill-gray-100 opacity-30 dark:fill-neutral-700" />
+        <rect x="19.5" y="28.5" width="139" height="39" rx="7.5" class="fill-white dark:fill-neutral-800" />
+        <rect x="19.5" y="28.5" width="139" height="39" rx="7.5" stroke="currentColor" />
+        <rect x="27" y="36" width="24" height="24" rx="4" class="fill-gray-100 dark:fill-neutral-700" />
+        <rect x="59" y="39" width="60" height="6" rx="3" class="fill-gray-100 dark:fill-neutral-700" />
+        <rect x="59" y="51" width="92" height="6" rx="3" class="fill-gray-100 dark:fill-neutral-700" />
+        <rect x="12.5" y="6.5" width="153" height="39" rx="7.5" class="fill-white dark:fill-neutral-800" />
+        <rect x="12.5" y="6.5" width="153" height="39" rx="7.5" stroke="currentColor" />
+        <rect x="20" y="14" width="24" height="24" rx="4" class="fill-gray-100 dark:fill-neutral-700" />
+        <rect x="52" y="17" width="60" height="6" rx="3" class="fill-gray-100 dark:fill-neutral-700" />
+        <rect x="52" y="29" width="106" height="6" rx="3" class="fill-gray-100 dark:fill-neutral-700" />
+      </svg>
+
+      <div class="max-w-sm mx-auto">
+        <p class="mt-2 font-medium text-gray-800 dark:text-neutral-200">
+          No pending installments
+        </p>
+        <p class="text-sm text-gray-500 dark:text-neutral-400">
+          You're all paid up.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+{% include "./includes/prototype.html" %}
+{% endblock main_content %}

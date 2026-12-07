@@ -1,0 +1,125 @@
+{% from "../../../ui-system/components/modal.html" import modal %}
+{% from "../../../ui-system/components/button.html" import button %}
+{#
+  One pending installment plan, copied from the Preline Pro Payments Dashboard
+  (Home › Transactions list item): name, dot-separated meta, amount. No product
+  thumbnail (removed at the user's request 2026-12-07).
+  The row itself is not a link; the product name links to its product detail page and
+  "Pay now" pays.
+  On lg+ the amount sits in its own column starting at the middle of the row, so the
+  amounts line up down the card instead of crowding the button.
+
+  Under the amount, "Full schedule" (chevron on sm+, underlined on mobile) opens the plan's schedule (ui-system modal): totals
+  (plan / paid / remaining) and every installment with its amount and paid or due date.
+  This replaced the "Remaining after this payment" line.
+
+  item: { id, product, installment, total, amount, due_text, overdue, due_today,
+          plan_total, paid, remaining, schedule: [{ amount, state: paid|current|later, text }] }
+    due_today  next_due_date is today and status is still Partially paid; access locks at that
+               time (RevokeUserInstallmentPlanRunnable), so due_text names the time.
+#}
+<div class="px-3 py-4 sm:py-3 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-x-4">
+  <div class="grow flex gap-x-4">
+    <div class="grow flex justify-between items-start sm:items-center gap-x-3 lg:grid lg:grid-cols-2 lg:gap-x-8">
+      <div>
+        <div class="leading-6">
+          {#- Product name links to its product page. On Overdue plans a lock (Preline tooltip
+              "Locked until payment") follows the name; it sits in a no-wrap group with the
+              last word so it never drops to a line of its own. -#}
+          {% set words = item.product.split(' ') %}
+          <a href="{{ '/testpress/product_detail/' | url }}" class="font-medium text-gray-800 hover:text-primary-600 hover:underline focus:outline-none focus:underline dark:text-neutral-200 dark:hover:text-primary-500">
+            {%- if words | length > 1 %}{{ words.slice(0, -1) | join(' ') }} {% endif -%}
+            <span class="whitespace-nowrap">{{ words | last }}{% if item.overdue %}<span class="hs-tooltip inline-flex align-[-2px] ms-1">
+            <span class="hs-tooltip-toggle inline-flex text-gray-500 dark:text-neutral-400" role="img" aria-label="Locked until payment">
+              <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+            <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity hidden invisible z-10 py-1 px-2 bg-gray-900 text-xs font-medium text-white rounded-lg shadow-sm dark:bg-neutral-700" role="tooltip">
+              Locked until payment
+            </span>
+          </span>{% endif %}</span>
+          </a>
+        </div>
+        <ul class="flex flex-col sm:flex-row sm:flex-wrap">
+          <li class="inline-block relative whitespace-nowrap text-sm text-gray-500 sm:pe-4 sm:last:pe-0 last-of-type:before:hidden max-sm:before:hidden before:absolute before:top-1/2 before:end-1.5 before:-translate-y-1/2 before:size-[3px] before:bg-gray-400 before:rounded-full dark:text-neutral-400 dark:before:bg-neutral-500">
+            Installment {{ item.installment }} of {{ item.total }}
+          </li>
+          {% if item.overdue or item.due_today %}
+          <li class="inline-block relative whitespace-nowrap text-sm {{ 'text-red-700 dark:text-red-400' if item.overdue else 'text-orange-700 dark:text-orange-400' }} sm:pe-4 sm:last:pe-0 last-of-type:before:hidden max-sm:before:hidden before:absolute before:top-1/2 before:end-1.5 before:-translate-y-1/2 before:size-[3px] before:bg-gray-400 before:rounded-full dark:before:bg-neutral-500">
+            {{ item.due_text }}
+          </li>
+          {% else %}
+          <li class="inline-block relative whitespace-nowrap text-sm text-gray-500 sm:pe-4 sm:last:pe-0 last-of-type:before:hidden max-sm:before:hidden before:absolute before:top-1/2 before:end-1.5 before:-translate-y-1/2 before:size-[3px] before:bg-gray-400 before:rounded-full dark:text-neutral-400 dark:before:bg-neutral-500">
+            {{ item.due_text }}
+          </li>
+          {% endif %}
+        </ul>
+      </div>
+
+      <div class="text-end lg:text-start">
+        <p class="whitespace-nowrap font-medium sm:text-lg sm:leading-6 text-gray-800 dark:text-neutral-200">
+          ₹{{ item.amount }}
+        </p>
+        {#- "Full schedule" opens the schedule modal: underlined on mobile, a chevron on sm+. -#}
+        <button type="button" @click="$dispatch('open-modal-schedule-{{ item.id }}')" class="ms-auto lg:ms-0 w-fit flex items-center gap-x-0.5 whitespace-nowrap text-sm leading-5 text-gray-500 hover:text-gray-800 focus:outline-none focus:text-gray-800 dark:text-neutral-400 dark:hover:text-neutral-200">
+          <span class="max-sm:underline max-sm:underline-offset-4 max-sm:decoration-gray-400 dark:max-sm:decoration-neutral-500">Full schedule</span>
+          <span class="hidden sm:inline-flex"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  {#- Pay now: Overdue and Due today rows get the ui-system primary button; Upcoming rows
+      stay secondary (white). -#}
+  {{ button(text="Pay now", variant="primary" if (item.overdue or item.due_today) else "secondary", href="#", hover_class="sm:shrink-0 sm:w-28") }}
+</div>
+
+{# Schedule modal #}
+{% call modal(id="schedule-" ~ item.id, title=item.product, size="md", confirm_text="", cancel_text="", show_cancel=false) %}
+  <div class="grid grid-cols-3 gap-x-4">
+    {% for stat in [["Total", item.plan_total], ["Paid", item.paid], ["Remaining", item.remaining]] %}
+    <div>
+      <p class="text-xs text-gray-500 dark:text-neutral-400">{{ stat[0] }}</p>
+      <p class="mt-0.5 font-semibold text-gray-800 dark:text-neutral-200 sm:text-lg">₹{{ stat[1] }}</p>
+    </div>
+    {% endfor %}
+  </div>
+
+  <ul class="mt-6 space-y-4">
+    {% for row in item.schedule %}
+    <li class="flex gap-x-3">
+      <div class="relative {% if not loop.last %}after:absolute after:top-7 after:-bottom-4 after:start-3.5 after:-translate-x-[0.5px] after:border-s after:border-gray-200 dark:after:border-neutral-700{% endif %}">
+        {% if row.state == 'later' %}
+        <div class="relative z-10 size-7 flex justify-center items-center">
+          <span class="size-2 rounded-full bg-gray-300 dark:bg-neutral-600"></span>
+        </div>
+        {% else %}
+        <span class="relative z-10 flex shrink-0 justify-center items-center size-7 border rounded-full bg-white border-gray-200 text-gray-600 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-300">
+          {% if row.state == 'paid' %}
+          <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          {% else %}
+          <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          {% endif %}
+        </span>
+        {% endif %}
+      </div>
+
+      <div class="grow">
+        <p class="font-medium {{ 'text-gray-800 dark:text-neutral-200' if row.state != 'later' else 'text-gray-600 dark:text-neutral-400' }}">
+          Installment {{ loop.index }}
+        </p>
+        <p class="text-sm {{ ('text-red-700 dark:text-red-400' if item.overdue else ('text-orange-700 dark:text-orange-400' if item.due_today else 'text-gray-500 dark:text-neutral-400')) if row.state == 'current' else 'text-gray-500 dark:text-neutral-400' }}">
+          {{ row.text }}
+        </p>
+      </div>
+
+      <p class="whitespace-nowrap font-medium {{ 'text-gray-800 dark:text-neutral-200' if row.state != 'later' else 'text-gray-600 dark:text-neutral-400' }}">
+        ₹{{ row.amount }}
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
+
+  <div class="mt-6">
+    {{ button(text="Pay ₹" ~ item.amount ~ " now", variant="primary" if (item.overdue or item.due_today) else "secondary", size="lg", href="#", full_width=true) }}
+  </div>
+{% endcall %}
