@@ -5,22 +5,55 @@ title: Course Feedback
 date: 2024-05-21
 ---
 {% extends "layouts/admin_base.html" %}
-{% block body_class %}overflow-y-scroll min-h-screen bg-gray-100{% endblock %}
+{% from "../../../ui-system/components/alert.html" import alert %}
+{% from "../../../ui-system/components/empty-state.html" import empty_state %}
+{% block body_class %}overflow-y-scroll min-h-screen bg-gray-100 dark:bg-neutral-900{% endblock %}
 {% block content %}
-  <div class="py-10 max-w-7xl mx-auto lg:px-8 px-4 space-y-5">
+  <div x-data="feedbackAnalytics" class="py-10 max-w-7xl mx-auto lg:px-8 px-4 space-y-6">
     <div class="space-y-1">
-     {% include './breadcrumbs.html' %}
-    {% include './header.html' %}
+      {% include './breadcrumbs.html' %}
+      {% include './header.html' %}
     </div>
-    {% include './stats.html' %}
-    {% include './rating_analytics.html' %}
-    {% include './question_performance.html' %}
-    {% include './student_feedback.html' %}
+
+    {# Collection off: everything collected so far stays readable (PRD US-15) #}
+    <div x-show="state === 'disabled'" x-cloak>
+      {{ alert(variant="warning", title="Feedback collection is off", description="Students can't submit new feedback. Everything collected so far stays here and in exports.", extra_classes="!text-gray-800 dark:!text-neutral-200") }}
+    </div>
+
+    {# First visit has no numbers to show, so the onboarding card stands alone #}
+    <div x-show="state !== 'empty'">
+      {% include './stats.html' %}
+    </div>
+
+    <template x-if="d.total">
+      <div class="space-y-6">
+        {% include './rating_analytics.html' %}
+        {% include './question_performance.html' %}
+      </div>
+    </template>
+
+    <div x-show="state === 'empty'" x-cloak>
+      {% include './onboarding.html' %}
+    </div>
+
+    <div x-show="state === 'range-empty' && !d.total" x-cloak>
+      {{ empty_state(
+        title="No feedback in this period",
+        description="No student submitted feedback between these dates.",
+        icon="calendar-x",
+        primary_action_text="Show all time",
+        primary_action_attrs='@click.prevent="pick(\'all\')"'
+
+      ) }}
+    </div>
+    {% include './answers_drawer.html' %}
   </div>
+
+  {% include './prototype.html' %}
 {% endblock %}
 {% block script %}
-{% include './rating_analytics_component.html' %}
-<script src="https://preline.co/assets/vendor/nouislider/dist/nouislider.min.js"></script>
+{% include "../../../ui-system/scripts/date_picker_script.html" %}
+{% include './analytics_script.html' %}
 <script src="https://preline.co/assets/vendor/clipboard/dist/clipboard.min.js"></script>
 <script src="https://preline.co/assets/js/hs-copy-clipboard-helper.js"></script>
 {% endblock script %}

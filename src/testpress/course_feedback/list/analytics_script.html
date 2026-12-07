@@ -1,0 +1,318 @@
+{# Feedback Analytics prototype: mock data, date range logic and the trend chart.
+   Numbers follow the PRD rules: ignored responses are never counted, the course rating
+   metrics use only the default "Overall rating" question, percentages use each question's
+   own answer count, and empty denominators show N/A. #}
+<script src="{{ '/node_modules/echarts/dist/echarts.min.js' | url }}"></script>
+<script>
+  (function () {
+    // All-time answers (non-ignored). Ranges below scale these.
+    const ALL_TIME = {
+      total: 156,
+      ignored: 4,
+      overall: [2, 6, 18, 48, 82], // 1★ … 5★ for "Overall rating for the course"
+      textResponders: 106,         // students with at least one written answer
+      questions: [
+        { id: 7, type: 'rating', question: 'How would you rate the instructor?', counts: [1, 4, 15, 52, 71] },
+        { id: 2, type: 'single_choice', question: 'How have you prepared for the exam?',
+          options: ['Only NISM curated videos', 'Additional sources of information', 'Both a and b', 'Neither a or b'],
+          counts: [41, 22, 78, 15] },
+        { id: 3, type: 'single_choice', question: 'How would you rate the overall quality of the video content in terms of clarity, relevance, presentation, and effectiveness in explaining the concepts?',
+          options: ['Poor', 'Fair', 'Good', 'Very Good', 'Excellent'], counts: [3, 11, 39, 62, 41] },
+        { id: 4, type: 'single_choice', question: 'How would you rate the overall difficulty level of the examination?',
+          options: ['Easy', 'Moderate', 'Difficult', 'Very difficult'], counts: [18, 61, 34, 9] },
+        { id: 5, type: 'text', question: 'Was the course content up to date?', count: 98, samples: [
+          { name: 'Priya Raman', date: 'Dec 6', text: 'Yes, the margin rules and the new F&O lot sizes were already covered.' },
+          { name: 'Arjun Mehta', date: 'Dec 5', text: 'Mostly. A few examples still use the old expiry days.' },
+          { name: 'Sneha Iyer', date: 'Dec 3', text: 'Up to date. The SEBI circular summary was very useful.' },
+        ] },
+        { id: 6, type: 'text', question: 'Did you find the assignments helpful?', count: 64, samples: [
+          { name: 'Rahul Verma', date: 'Dec 6', text: 'The option payoff questions helped me the most before the exam.' },
+          { name: 'Kavya Nair', date: 'Dec 4', text: 'Helpful, but I wanted worked answers for the harder ones.' },
+          { name: 'Vikram Shah', date: 'Dec 2', text: 'Yes. They were close to the real exam pattern.' },
+        ] },
+        { id: 8, type: 'single_choice', question: 'Which device did you mostly study on?',
+          options: ['Mobile', 'Laptop or desktop', 'Tablet'], counts: [0, 0, 0], added: 'Dec 5' },
+      ],
+    };
+
+    const RANGES = {
+      all: { label: 'All time', ratio: 1, empty: 'No feedback yet' },
+      '7d': { label: 'Last 7 days', ratio: 0.08, days: 7 },
+      '30d': { label: 'Last 30 days', ratio: 0.27, days: 30 },
+      '90d': { label: 'Last 90 days', ratio: 0.62, days: 90 },
+    };
+
+    const sum = (a) => a.reduce((x, y) => x + y, 0);
+    const scale = (n, r) => (r >= 1 ? n : Math.round(n * r));
+    const pct = (n, d) => (d ? Math.round((n / d) * 100) : null);
+    const avgOf = (counts) => {
+      const t = sum(counts);
+      return t ? counts.reduce((a, c, i) => a + c * (i + 1), 0) / t : null;
+    };
+    const fmtDate = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const TODAY = new Date(2026, 11, 7);
+
+    // Small deterministic random so the prototype looks the same on every load
+    function rng(seed) { return () => ((seed = (seed * 9301 + 49297) % 233280) / 233280); }
+
+    // PRD: up to 31 days daily, 32–90 weekly, more than 90 monthly
+    function granularity(days) { return days <= 31 ? 'day' : days <= 90 ? 'week' : 'month'; }
+
+    function buildTrend(total, days, endDate) {
+      const unit = granularity(days);
+      const labels = [];
+      if (unit === 'day') {
+        for (let i = days - 1; i >= 0; i--) { const d = new Date(endDate); d.setDate(d.getDate() - i); labels.push(fmtDate(d)); }
+      } else if (unit === 'week') {
+        const weeks = Math.ceil(days / 7);
+        for (let i = weeks - 1; i >= 0; i--) { const d = new Date(endDate); d.setDate(d.getDate() - i * 7 - 6); labels.push(fmtDate(d)); }
+      } else {
+        const months = Math.max(2, Math.round(days / 30));
+        for (let i = months - 1; i >= 0; i--) { const d = new Date(endDate.getFullYear(), endDate.getMonth() - i, 1); labels.push(d.toLocaleDateString('en-US', { month: 'short' })); }
+      }
+      const r = rng(days * 31 + total);
+      const weights = labels.map(() => (unit === 'day' && r() < 0.22 ? 0 : 0.5 + r()));
+      const w = sum(weights) || 1;
+      const responses = weights.map((x) => Math.round((x / w) * total));
+      // Put rounding drift on the last busy period
+      const drift = total - sum(responses);
+      const last = responses.map((v, i) => (v ? i : -1)).filter((i) => i >= 0).pop();
+      if (last !== undefined) responses[last] += drift;
+      const average = responses.map((n) => (n ? Math.round((3.9 + r() * 0.7) * 10) / 10 : null));
+      return { unit, labels, responses, average };
+    }
+
+    function build(rangeKey, custom, state) {
+      if (state === 'empty' || state === 'range-empty') {
+        return emptyData(rangeKey, custom);
+      }
+      let ratio, days, label;
+      if (rangeKey === 'custom') {
+        days = custom.days; ratio = Math.min(1, days / 245); label = custom.label;
+      } else {
+        ({ ratio, label } = RANGES[rangeKey]); days = RANGES[rangeKey].days || 245;
+      }
+      const overall = ALL_TIME.overall.map((c) => scale(c, ratio));
+      const total = sum(overall);
+      const textResponders = scale(ALL_TIME.textResponders, ratio);
+      const questions = ALL_TIME.questions.map((q) => {
+        if (q.type === 'text') { const n = scale(q.count, ratio); return { ...q, answers: n, share: pct(n, total) }; }
+        const counts = q.counts.map((c) => scale(c, ratio));
+        const answers = sum(counts);
+        const rows = (q.type === 'rating' ? [5, 4, 3, 2, 1] : q.options.map((_, i) => i)).map((i) => {
+          const n = q.type === 'rating' ? counts[i - 1] : counts[i];
+          return { label: q.type === 'rating' ? i : q.options[i], count: n, pct: pct(n, answers) };
+        });
+        const top = Math.max(...counts);
+        return { ...q, answers, rows, top, average: q.type === 'rating' ? avgOf(counts) : null };
+      });
+      const average = avgOf(overall);
+      return {
+        label,
+        total,
+        ignored: scale(ALL_TIME.ignored, ratio),
+        average,
+        positive: pct(overall[3] + overall[4], total),
+        textResponders,
+        textRate: pct(textResponders, total),
+        distribution: [5, 4, 3, 2, 1].map((s) => ({ stars: s, count: overall[s - 1], pct: pct(overall[s - 1], total) })),
+        trend: buildTrend(total, days, rangeKey === 'custom' ? custom.end : TODAY),
+        questions,
+      };
+    }
+
+    // Prototype: every written answer to a question (its samples first, then generated ones), up to its count
+    const NAMES = ['Deepa Krishnan', 'Rohit Bansal', 'Meera Pillai', 'Karan Malhotra', 'Ananya Rao', 'Siddharth Jain', 'Pooja Desai', 'Nikhil Gupta', 'Lakshmi Menon', 'Aditya Kulkarni', 'Divya Shetty', 'Manoj Reddy'];
+    const MORE = {
+      5: ['Yes, everything matched the current syllabus.', 'Mostly, but the margin examples need the new numbers.', 'Content felt current. The recent SEBI changes were explained well.', 'Some slides still mention the old lot sizes.', 'Yes. I liked the updates on weekly expiries.', 'Up to date for the exam. No complaints.'],
+      6: ['Very helpful for practice.', 'The assignments were too easy compared to the exam.', 'Good, but please add solutions.', 'Helped me understand option strategies.', 'Some questions had wrong answer keys.', 'Yes, especially the case-study questions.'],
+    };
+    const answerCache = {};
+    function allAnswers(q) {
+      if (answerCache[q.id + ':' + q.answers]) return answerCache[q.id + ':' + q.answers];
+      const out = q.samples.map((a, i) => ({ ...a, id: q.id + '-s' + i }));
+      const pool = MORE[q.id] || [];
+      for (let i = 0; out.length < q.answers; i++) {
+        // Newest first, after the samples: a few answers a day going back from Dec 2
+        const d = new Date(2026, 11, 2 - Math.floor(i / 3));
+        out.push({ id: q.id + '-g' + i, name: NAMES[i % NAMES.length], date: fmtDate(d), text: pool[i % pool.length] });
+      }
+      return (answerCache[q.id + ':' + q.answers] = out);
+    }
+
+    function emptyData(rangeKey, custom) {
+      return {
+        label: rangeKey === 'custom' ? custom.label : RANGES[rangeKey].label,
+        total: 0, ignored: 0, average: null, positive: null, textResponders: 0, textRate: null,
+        distribution: [], trend: { unit: 'day', labels: [], responses: [], average: [] }, questions: [],
+      };
+    }
+
+    // ---- Trend chart (ECharts from our own node_modules, never a CDN) ----
+    let chart = null;
+    const dark = () => document.documentElement.classList.contains('dark');
+    // Average rating over time: one line. The number of ratings only supports it: it is in the tooltip,
+    // and periods with fewer than FEW ratings are drawn hollow and faded so a dip from 2 students isn't misread.
+    const FEW = 5;
+    function trendOption(t) {
+      const c = dark()
+        ? { text: '#a3a3a3', line: '#404040', tipBg: '#262626', tipText: '#e5e5e5', muted: '#a3a3a3', ink: '#10b981', bg: '#262626', fill: 'rgba(16,185,129,0.3)' }
+        : { text: '#6b7280', line: '#e5e7eb', tipBg: '#ffffff', tipText: '#1f2937', muted: '#6b7280', ink: '#059669', bg: '#ffffff', fill: 'rgba(5,150,105,0.25)' };
+      const font = { fontFamily: 'Inter, ui-sans-serif, system-ui', fontSize: 12 };
+      const data = t.average.map((v, i) => (v == null ? null : t.responses[i] < FEW
+        ? { value: v, symbolSize: 7, itemStyle: { color: c.bg, borderColor: c.ink, borderWidth: 1.5, opacity: 0.6 } }
+        : v));
+      return {
+        grid: { left: 4, right: 24, top: 16, bottom: 4, containLabel: true },
+        tooltip: {
+          trigger: 'axis', backgroundColor: c.tipBg, borderColor: c.line, textStyle: { ...font, color: c.tipText },
+          extraCssText: 'border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,0.08);',
+          axisPointer: { type: 'line', lineStyle: { color: c.line } },
+          formatter: (p) => {
+            const i = p[0].dataIndex, avg = t.average[i], n = t.responses[i];
+            const title = (t.unit === 'week' ? 'Week of ' : '') + p[0].name;
+            if (avg == null) return `<b>${title}</b><br><span style="color:${c.muted}">No ratings</span>`;
+            const few = n < FEW ? `<br><span style="color:${c.muted}">Only ${n} rating${n === 1 ? '' : 's'}, may not be reliable</span>` : '';
+            return `<b>${title}</b><br>${avg.toFixed(1)} ★ from ${n} rating${n === 1 ? '' : 's'}${few}`;
+          },
+        },
+        xAxis: { type: 'category', boundaryGap: false, data: t.labels, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { ...font, color: c.text, hideOverlap: true } },
+        yAxis: { type: 'value', min: 1, max: 5, interval: 1, splitLine: { lineStyle: { color: c.line, type: 'dashed' } }, axisLabel: { ...font, color: c.text } },
+        series: [{
+          type: 'line', data, connectNulls: false, smooth: true,
+          symbol: 'circle', symbolSize: 5, lineStyle: { width: 2, color: c.ink }, itemStyle: { color: c.ink },
+          // Soft fade under the line, as in Preline's area charts
+          areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: c.fill }, { offset: 1, color: 'rgba(255,255,255,0)' }] } },
+        }],
+      };
+    }
+    let lastTrend = null;
+    window.addEventListener('resize', () => chart && chart.resize());
+    new MutationObserver(() => chart && lastTrend && chart.setOption(trendOption(lastTrend), true))
+      .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    window.renderFeedbackTrend = function (t) {
+      lastTrend = t;
+      const el = document.getElementById('rating-over-time');
+      if (!el) return;
+      if (typeof echarts === 'undefined') {
+        el.innerHTML = '<p class="py-24 text-center text-sm text-gray-500">Chart could not load. Refresh the page.</p>';
+        console.error('ECharts did not load');
+        return;
+      }
+      // The card is re-created when the range goes empty and back, so re-bind to the new element
+      if (chart && chart.getDom() !== el) { chart.dispose(); chart = null; }
+      if (!chart) {
+        chart = echarts.init(el, null, { renderer: 'svg' });
+      }
+      chart.setOption(trendOption(t), true);
+      chart.resize();
+    };
+
+    // ---- Page state ----
+    // ?state=onboarding (or disabled, range-empty) opens the page straight in that state
+    const URL_STATE = ({ onboarding: 'empty' })[new URLSearchParams(location.search).get('state')] || new URLSearchParams(location.search).get('state');
+    window.FB_STATES = {
+      initial: ['data', 'disabled', 'range-empty', 'empty'].includes(URL_STATE) ? URL_STATE : 'data',
+      groups: [{ name: 'Course feedback', states: [
+        ['data', 'Has feedback'],
+        ['disabled', 'Collection turned off'],
+        ['range-empty', 'Nothing in the selected range'],
+        ['empty', 'First visit (onboarding)'],
+      ] }],
+    };
+
+    document.addEventListener('alpine:init', () => {
+      Alpine.data('feedbackAnalytics', () => ({
+        state: 'data',
+        range: 'all',          // 'all' when the picker is empty, else 'custom'
+        customApplied: null,   // { days, end, label } from the picker
+        d: build('all', null, 'data'),
+        answersQ: null,        // written question open in the answers drawer
+        answersSearch: '',
+        openAnswers(q) { this.answersQ = q; this.answersSearch = ''; this.$dispatch('open-drawer-fb-answers'); },
+        get answersList() {
+          if (!this.answersQ) return [];
+          const all = allAnswers(this.answersQ), s = this.answersSearch.trim().toLowerCase();
+          return s ? all.filter((a) => (a.text + ' ' + a.name).toLowerCase().includes(s)) : all;
+        },
+
+        init() {
+          this.$nextTick(() => { this.bindRange(); if (window.FB_STATES.initial !== 'data') this.setState(window.FB_STATES.initial); else this.redraw(); });
+          window.addEventListener('fb-state', (e) => this.setState(e.detail));
+        },
+        // Header line: change between the first and last periods that have ratings
+        get trendChange() {
+          const t = this.d.trend, idx = t.average.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0);
+          if (idx.length < 2) return null;
+          const diff = Math.round((t.average[idx[idx.length - 1]] - t.average[idx[0]]) * 10) / 10;
+          const since = (t.unit === 'week' ? 'week of ' : '') + t.labels[idx[0]];
+          return { diff, badge: diff ? Math.abs(diff).toFixed(1) + ' ★' : 'No change', since: 'since ' + since };
+        },
+        get trendUnitLabel() { return { day: 'By day', week: 'By week', month: 'By month' }[this.d.trend.unit]; },
+
+        // The ui-system date picker keeps its own state: read each pick (same pattern as Live class hours)
+        picker() { const el = document.querySelector('#fb-range [x-data]'); return el && el._x_dataStack && el._x_dataStack[0]; },
+        bindRange() {
+          const dp = this.picker();
+          if (!dp) return;
+          let last = '';
+          Alpine.effect(() => {
+            const s = dp.selectedDate, e = dp.selectedEndDate;
+            const k = s && e ? +s + '-' + +e : (s ? 'partial' : 'all');
+            if (k === last || k === 'partial') return;
+            last = k;
+            if (s && e) {
+              const days = Math.round((e - s) / 86400000) + 1;
+              this.customApplied = { days, end: e, label: dp.inputValue };
+              this.range = 'custom';
+            } else {
+              this.range = 'all'; this.customApplied = null;
+              if (this.state === 'range-empty') this.state = 'data';
+            }
+            this.refresh();
+          });
+        },
+        setPicker(start, end) {
+          const dp = this.picker(); if (!dp) return;
+          dp.selectedDate = start; dp.selectedEndDate = end;
+          if (start) { dp.currentMonth = start.getMonth(); dp.currentYear = start.getFullYear(); dp.updateInput(); } else dp.clearValue();
+        },
+
+        setState(s) {
+          this.state = s;
+          // "Nothing in the selected range" needs a range: use the last 7 days
+          if (s === 'range-empty' && this.range === 'all') { this.setPicker(new Date(2026, 11, 1), new Date(2026, 11, 7)); }
+          if (s === 'empty' && this.range !== 'all') { this.setPicker(null, null); }
+          this.refresh();
+        },
+        pick(key) { if (key === 'all') { this.state = this.state === 'range-empty' ? 'data' : this.state; this.setPicker(null, null); this.refresh(); } },
+        refresh() {
+          this.d = build(this.range, this.customApplied, this.state);
+          this.$nextTick(() => this.redraw());
+        },
+        redraw() { if (this.d.total) window.renderFeedbackTrend(this.d.trend); },
+
+        // Card meta line: type · answers (· share for text) or the date a new question was added
+        metaOf(q) {
+          const m = [{ rating: 'Rating', single_choice: 'Single choice', text: 'Text' }[q.type]];
+          if (q.answers) m.push(this.num(q.answers) + (q.answers === 1 ? ' answer' : ' answers') + (q.type === 'text' ? ', ' + q.share + '% of responses' : ''));
+          else if (q.added) m.push('Added ' + q.added);
+          return m;
+        },
+        // Compact question row: bar = average out of 5 (rating) or the top option's share (single choice)
+        topOf(q) { return q.rows && q.answers ? q.rows.reduce((a, r) => (r.count > a.count ? r : a)) : null; },
+        barOf(q) { if (!q.answers) return 0; return q.type === 'rating' ? (q.average / 5) * 100 : this.topOf(q).pct; },
+        resultOf(q) {
+          if (!q.answers) return q.added ? 'No answers yet' : 'No answers';
+          if (q.type === 'rating') return this.rating(q.average) + ' / 5';
+          const t = this.topOf(q); return t.label + ' · ' + t.pct + '%';
+        },
+        // Formatting helpers used in the templates
+        num(n) { return n == null ? 'N/A' : n.toLocaleString('en-IN'); },
+        rating(n) { return n == null ? 'N/A' : n.toFixed(1); },
+        percent(n) { return n == null ? 'N/A' : n + '%'; },
+        starFill(avg, i) { if (avg == null) return 0; return Math.max(0, Math.min(1, avg - (i - 1))); },
+      }));
+    });
+  })();
+</script>
