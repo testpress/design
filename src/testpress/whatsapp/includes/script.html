@@ -13,6 +13,7 @@
 
   const WA_PRESETS = {
     tp_default: { mode: 'testpress', on: { otp: true, creds: false, cart: true } },
+    tp_otp_both: { mode: 'testpress', on: { otp: true, creds: false, cart: true }, otpFirst: 'both' },
     // First visit: WhatsApp was never set up. A choice screen replaces the page until something is turned on or connected.
     first_visit: { mode: 'testpress', on: { otp: false, creds: false, cart: false }, setup: 'choose' },
     first_pick: { mode: 'testpress', on: { otp: false, creds: false, cart: false }, setup: 'choose', modal: 'wa-pick' },
@@ -49,10 +50,11 @@
   };
 
   window.WA_STATES = {
-    initial: 'first_visit',
+    // ?state=<id> opens a state directly (shareable links); otherwise the first-visit screen
+    initial: (() => { const q = new URLSearchParams(location.search).get('state'); return q && WA_PRESETS[q] ? q : 'first_visit'; })(),
     groups: [
       { name: 'First visit (never set up)', states: [['first_visit', 'Choose a number'], ['first_pick', 'Start now: pick messages'], ['first_own_how', 'Own number: how it works'], ['first_connecting', 'Own number: Meta window (click through)'], ['first_verify', 'Meta window: verify number'], ['first_allow', 'Meta window: allow Testpress'], ['first_finishing', 'Finishing on Testpress (plays)'], ['first_cancelled', 'Own number: cancelled'], ['first_failed', 'Own number: failed']] },
-      { name: 'Testpress’s number', states: [['tp_default', 'Sending from Testpress'], ['tp_first', 'All messages turned off'], ['connecting', 'Connecting: Meta window open'], ['connect_cancelled', 'Connect cancelled'], ['connect_failed', 'Connect failed']] },
+      { name: 'Testpress’s number', states: [['tp_default', 'Sending from Testpress'], ['tp_otp_both', 'Login OTP: WhatsApp from the first code'], ['tp_first', 'All messages turned off'], ['connecting', 'Connecting: Meta window open'], ['connect_cancelled', 'Connect cancelled'], ['connect_failed', 'Connect failed']] },
       { name: 'Your own number', states: [['connected_new', 'Just connected: templates to Meta (plays)'], ['pending', 'Waiting for Meta approval'], ['mixed', 'Approved, waiting, rejected'], ['all_ready', 'All sending'], ['paused', 'Template paused by Meta'], ['meta_disabled', 'Template disabled by Meta'], ['status_unknown', 'Couldn’t check status']] },
       { name: 'Problem with your number', states: [['account_error', 'Meta access stopped']] },
       { name: 'Change or stop', states: [['switch_confirm', 'Your number → Testpress: confirm'], ['switching', 'Switching to Testpress (plays)'], ['turn_off_confirm', 'Turn off WhatsApp: confirm'], ['turned_off', 'Turned off'], ['disconnect_confirm', 'Disconnect your number: confirm'], ['disconnecting', 'Disconnecting (plays)'], ['disconnect_failed', 'Failed'], ['disconnect_checking', 'Outcome not confirmed'], ['disconnected', 'Disconnected: back to setup']] },
@@ -78,11 +80,14 @@
       metaCode: '',
       finishing: '',
       picks: { otp: true, creds: true, cart: true },
+      // Login OTP: 'resend' = first code by SMS, WhatsApp only on resend (default, lower cost); 'both' = every code on SMS and WhatsApp
+      otpFirst: 'resend',
+      otpPick: 'resend',
       hasUsage: true,
       run: 0,
 
       init() {
-        this.apply('first_visit');
+        this.apply(window.WA_STATES.initial);
         window.addEventListener('wa-state', (e) => this.apply(e.detail));
       },
       icons() { this.$nextTick(() => window.lucide && lucide.createIcons()); },
@@ -97,6 +102,8 @@
         this.status = p.status || 'connected';
         this.flow = p.flow || '';
         this.readOnly = !!p.readOnly;
+        this.otpFirst = p.otpFirst || 'resend';
+        this.otpPick = this.otpFirst;
         this.loading = !!p.loading;
         this.setup = p.setup || '';
         this.metaOpen = !!p.meta;
@@ -267,12 +274,19 @@
       toggle(key) {
         const c = this.cats[key];
         const cat = waCategory(key);
+        c.want = c.enabled; // switching off also drops a pending choice, so options tied to it (Login OTP) hide
         if (c.enabled) {
           this.toast(`${cat.name} turned on`, this.sending(key) ? 'Students get it on WhatsApp from now on.' : 'It starts sending once the template is approved by Meta.');
         } else {
           this.toast(`${cat.name} turned off`, 'Students get it by SMS or email as before.', 'neutral');
         }
         this.icons();
+      },
+      setOtpFirst(v) {
+        if (this.readOnly || this.otpFirst === v) return;
+        this.otpFirst = v;
+        if (v === 'both') this.toast('Saved', 'Students can now pick WhatsApp for their first code.');
+        else this.toast('Saved', 'WhatsApp is offered only when students resend.');
       },
       async submit(key) {
         const run = this.run;
