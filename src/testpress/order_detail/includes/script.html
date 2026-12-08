@@ -15,6 +15,18 @@
     refund: 'yes',          // yes | mark (cash collected by you) | no (free, voucher, collected by Testpress offline) 
     refundAmount: '₹4,999.00',
     note: '',
+    // Custom form answers: a saved copy of each question as the student saw it (form_snapshot / field_snapshot).
+    form: {
+      submitted: '2 Sep 2026, 12:52 pm', change: '',
+      answers: [
+        { q: 'Preferred language for classes', a: 'Hindi' },
+        { q: 'Phone number for mentor calls', a: '+91 98765 43210' },
+        { q: 'Roll number from your last PSC attempt', a: '' },
+        { q: 'I have read and agree to the <a href="#">Terms and Conditions</a>.', consent: true },
+        { q: 'I agree that my photo and result can be used only by this institute for publicity after my selection.', consent: true },
+      ],
+    },
+    payStatus: '',          // '' (paid) | pending | failed
   };
   const S = (o) => ({ ...base, ...o, pay: { ...base.pay, ...(o.pay || {}) }, payout: o.payout === null ? null : { ...base.payout, ...(o.payout || {}) } });
 
@@ -57,6 +69,36 @@
     confirm: S({}), refunding: S({}),
     refunded: S({ payout: { status: 'paid', date: '15 Sep' } }),
     checking: S({}), rejected: S({}),
+    // Form answers
+    form_consent: S({ form: { submitted: '2 Sep 2026, 12:52 pm', change: '', answers: [
+      { q: 'I have read and agree to the <a href="#">Terms and Conditions</a>.', consent: true },
+      { q: 'I agree that my photo and result can be used only by this institute for publicity after my selection.', consent: true },
+    ] } }),
+    form_files: S({ form: { submitted: '2 Sep 2026, 12:52 pm', change: '', answers: [
+      { q: 'Full name as on your ID', a: 'Deva Raj K' },
+      { q: 'Date of birth', a: '14 Mar 2001' },
+      { q: 'Postal address for study material', a: '12, 3rd Cross, Gandhi Nagar\nVellore, Tamil Nadu 632006' },
+      { q: 'ID proof (Aadhaar or PAN)', file: 'aadhaar-deva.pdf', size: '412 KB' },
+      { q: 'I have read and agree to the <a href="#">Terms and Conditions</a>.', consent: true },
+    ] } }),
+    form_changed: S({ form: { submitted: '2 Sep 2026, 12:52 pm',
+      change: 'The form was edited after this order. These are the questions Deva answered.',
+      answers: [
+        { q: 'Preferred language for classes', a: 'Hindi' },
+        { q: 'Phone number for mentor calls', a: '+91 98765 43210' },
+        { q: 'Which batch timing suits you?', a: 'Evening (6–8 pm)', removed: true },
+        { q: 'I have read and agree to the <a href="#">Terms and Conditions</a>.', consent: true },
+      ] } }),
+    form_deleted: S({ form: { submitted: '2 Sep 2026, 12:52 pm',
+      change: 'The form was removed from this product on 20 Nov 2026. Deva\'s answers are kept.',
+      answers: [
+        { q: 'Preferred language for classes', a: 'Hindi' },
+        { q: 'Phone number for mentor calls', a: '+91 98765 43210' },
+        { q: 'I have read and agree to the <a href="#">Terms and Conditions</a>.', consent: true },
+      ] } }),
+    form_none: S({ form: null }),
+    pay_pending: S({ access: 'After payment', payStatus: 'pending', refund: 'no', payout: null, pay: { on: '2 Sep 2026, 12:53 pm' } }),
+    pay_failed: S({ access: 'Not given', payStatus: 'failed', refund: 'no', payout: null, pay: { on: '2 Sep 2026, 12:53 pm' } }),
     marked: S({ pay: { gateway: 'Stripe', method: 'Card', id: 'pi_3TTj7xQ1EDQsiXjw0Uglypcb', own: true, collector: 'you' }, payout: null, refund: 'mark' }),
   };
 
@@ -90,6 +132,7 @@
       get status() {
         if (['refunded', 'marked'].includes(this.outcome)) return 'refunded';
         if (this.outcome === 'checking') return 'pending';
+        if (this.d.payStatus) return this.d.payStatus === 'failed' ? 'failed' : 'unpaid';
         if (this.d.pay.kind === 'free') return 'free';
         return 'paid';
       },

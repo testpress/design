@@ -88,6 +88,8 @@ view: "admin Order Detail"
               <span x-show="status === 'free'" x-cloak>{{ badge(text="Free", variant="neutral", size="xs") }}</span>
               <span x-show="status === 'refunded'" x-cloak>{{ badge(text="Refunded", variant="neutral", size="xs") }}</span>
               <span x-show="status === 'pending'" x-cloak>{{ badge(text="Refund pending", variant="warning", size="xs") }}</span>
+              <span x-show="status === 'unpaid'" x-cloak>{{ badge(text="Payment pending", variant="warning", size="xs") }}</span>
+              <span x-show="status === 'failed'" x-cloak>{{ badge(text="Payment failed", variant="danger", size="xs") }}</span>
             </div>
           </div>
 
@@ -137,7 +139,7 @@ view: "admin Order Detail"
                       <dd class="col-span-4 text-end text-gray-800 dark:text-neutral-200" x-text="line.amount"></dd>
                     </div>
                   </template>
-                  <dt class="col-span-8 pt-2.5 border-t border-gray-200 font-medium text-gray-800 dark:border-neutral-700 dark:text-neutral-200">Paid</dt>
+                  <dt class="col-span-8 pt-2.5 border-t border-gray-200 font-medium text-gray-800 dark:border-neutral-700 dark:text-neutral-200" x-text="d.payStatus ? 'To pay' : 'Paid'"></dt>
                   <dd class="col-span-4 pt-2.5 border-t border-gray-200 text-end font-semibold text-gray-800 dark:border-neutral-700 dark:text-neutral-200" x-text="d.paid"></dd>
                   <dt x-show="['refunded', 'marked'].includes(outcome)" x-cloak class="col-span-8 text-gray-500 dark:text-neutral-400">Refunded</dt>
                   <dd x-show="['refunded', 'marked'].includes(outcome)" x-cloak class="col-span-4 text-end text-gray-800 dark:text-neutral-200" x-text="'−' + d.refundAmount"></dd>
@@ -147,6 +149,8 @@ view: "admin Order Detail"
           </div>
         </div>
       </div>
+
+      {% include "./includes/form_answers.html" %}
 
       {% include "./includes/activity.html" %}
     </div>
@@ -194,8 +198,8 @@ view: "admin Order Detail"
             </p>
             <ul class="space-y-2.5">
               <li class="flex items-center gap-x-2 text-sm text-gray-500 dark:text-neutral-400"><i data-lucide="wallet" class="shrink-0 size-3.5"></i><span x-text="d.pay.method"></span></li>
-              <li class="flex items-center gap-x-2 text-sm text-gray-500 dark:text-neutral-400"><i data-lucide="calendar" class="shrink-0 size-3.5"></i><span x-text="'Paid ' + d.pay.on"></span></li>
-              <li class="flex items-center gap-x-2 text-sm text-gray-500 dark:text-neutral-400"><i data-lucide="landmark" class="shrink-0 size-3.5"></i><span x-text="d.pay.collector === 'testpress' ? 'Collected by Testpress' : (d.pay.kind === 'gateway' ? 'Collected in your ' + d.pay.gateway + ' account' : 'Collected by you')"></span></li>
+              <li class="flex items-center gap-x-2 text-sm text-gray-500 dark:text-neutral-400"><i data-lucide="calendar" class="shrink-0 size-3.5"></i><span x-text="(d.payStatus === 'failed' ? 'Failed ' : (d.payStatus === 'pending' ? 'Started ' : 'Paid ')) + d.pay.on"></span></li>
+              <li x-show="!d.payStatus" class="flex items-center gap-x-2 text-sm text-gray-500 dark:text-neutral-400"><i data-lucide="landmark" class="shrink-0 size-3.5"></i><span x-text="d.pay.collector === 'testpress' ? 'Collected by Testpress' : (d.pay.kind === 'gateway' ? 'Collected in your ' + d.pay.gateway + ' account' : 'Collected by you')"></span></li>
               <li x-show="d.pay.id" class="flex items-center gap-x-2 text-sm text-gray-500 dark:text-neutral-400"><i data-lucide="hash" class="shrink-0 size-3.5"></i>{{ copy_text("d.pay.id", "hover:text-gray-800 dark:hover:text-neutral-200") }}</li>
             </ul>
           </div>
@@ -233,6 +237,16 @@ view: "admin Order Detail"
     ["checking", "Waiting for Razorpay"],
     ["rejected", "Rejected by Razorpay"],
     ["marked", "Marked as refunded (Stripe)"]
+  ] },
+  { name: "Form answers", states: [
+    ["paid", "Questions + tick boxes (default)"],
+    ["form_consent", "Tick boxes only"],
+    ["form_files", "Text, date and an uploaded file"],
+    ["form_changed", "Form edited after the order"],
+    ["form_deleted", "Form removed from the product"],
+    ["form_none", "Product without a form"],
+    ["pay_pending", "Payment pending"],
+    ["pay_failed", "Payment failed"]
   ] }
 ] %}
 {% set proto_default = "paid" %}
