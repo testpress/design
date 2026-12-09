@@ -1,0 +1,232 @@
+---
+permalink: tpstreams/settings/audit_log/
+tags: tpstreams
+title: Audit log
+date: 2026-12-09
+---
+
+{% extends "../base.html" %}
+
+{% from "../../../ui-system/components/toast.html" import toast_provider %}
+
+{% block settings %}
+{# TPStreams Audit Log (PRD "TPStreams Audit Logs feature", PR 3 page + PR 4 filters and export).
+   Same pattern as Testpress Settings › Event Logs (src/testpress/events/list/): one card, dashed timeline,
+   "<person> <verb> <item>" with the change inline (from ~~old~~ to new), a field list when several things changed,
+   and "time · browser · IP" underneath. Names, items and IPs are links that filter the log. #}
+<div x-data="auditLog" class="mt-8">
+
+  <!-- No permission -->
+  <template x-if="state === 'denied'">
+    <div class="py-16 text-center">
+      <span class="mx-auto flex size-11 items-center justify-center rounded-full bg-gray-100 text-gray-500"><i data-lucide="lock" class="size-5"></i></span>
+      <h2 class="mt-4 text-base font-semibold text-gray-900">Only admins can see the audit log</h2>
+      <p class="mt-1 text-sm text-gray-500">Ask an admin in your team to give you access.</p>
+      <a href="{{ '/tpstreams/' | url }}" class="mt-5 inline-flex items-center gap-x-1.5 py-2 px-3 text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50">Go to Assets</a>
+    </div>
+  </template>
+
+  <div x-show="state !== 'denied'">
+    <!-- Heading: title on the left, search and filters on the right (as Event Logs) -->
+    <div>
+      <div class="min-w-0 flex-1">
+        <h2 class="text-lg md:text-xl font-semibold text-gray-800">Audit log</h2>
+        <p x-show="!scopeText" class="mt-1 text-sm text-gray-500">See who changed what in your account, and when.</p>
+        <span x-show="scopeText" x-cloak class="mt-1 sm:flex items-center gap-2">
+          <p class="text-gray-700 text-sm" x-text="scopeText"></p>
+          <button type="button" @click="clearAll()" class="underline text-primary-600 hover:cursor-pointer text-xs whitespace-nowrap">Show all activity</button>
+        </span>
+      </div>
+
+      <div x-show="!empty" class="mt-5 flex flex-wrap items-center gap-2">
+        <div class="relative w-full sm:w-auto">
+          <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none ps-3"><i data-lucide="search" class="size-4 text-gray-400"></i></div>
+          <input type="text" x-model.debounce.300ms="q" @input="shown = 10" placeholder="Search videos, folders…"
+                 class="py-1.5 ps-9 pe-3 block w-full sm:w-60 border-gray-200 rounded-lg text-sm shadow-sm focus:border-primary-500 focus:ring-primary-500">
+        </div>
+
+        <template x-for="f in filterDefs" :key="f.key">
+          <div class="relative" x-data="{ open: false, term: '' }" @click.outside="open = false" @keydown.escape="open = false">
+            <button type="button" @click="open = !open; term = ''; if (open && f.search) $nextTick(() => $refs.term.focus())"
+                    class="py-1.5 px-3 inline-flex items-center gap-x-1.5 text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50 focus:bg-gray-50">
+              <span class="max-w-48 truncate" x-text="filters[f.key] ? optionLabel(f, filters[f.key]) : f.any"></span>
+              <i data-lucide="chevron-down" class="size-4 text-gray-400"></i>
+            </button>
+            <div x-show="open" x-transition.opacity x-cloak class="absolute end-0 z-20 mt-1 min-w-48 max-h-80 overflow-y-auto p-1 bg-white border border-gray-200 rounded-xl shadow-lg" :class="f.search && 'w-72'">
+              <!-- Large teams: search people inside the list -->
+              <div x-show="f.search" class="sticky top-0 z-10 -mx-1 -mt-1 mb-1 p-2 bg-white">
+                <input x-ref="term" type="text" x-model="term" :placeholder="f.search" class="py-1.5 px-3 block w-full border-gray-200 rounded-lg text-[13px] focus:border-primary-500 focus:ring-primary-500">
+              </div>
+              <button x-show="!term" type="button" @click="setFilter(f.key, ''); open = false" class="w-full flex items-center py-1.5 px-2 rounded-lg text-[13px] text-start text-gray-800 hover:bg-gray-100" x-text="f.any"></button>
+              <template x-for="o in matchOptions(f, term)" :key="o.v || o.group">
+                <div>
+                  <p x-show="o.group" class="px-2 pt-2 pb-1 text-xs font-medium text-gray-500" x-text="o.group"></p>
+                  <button x-show="!o.group" type="button" @click="setFilter(f.key, o.v); open = false" class="w-full flex items-center py-1.5 px-2 rounded-lg text-[13px] text-start text-gray-800 hover:bg-gray-100 whitespace-nowrap" x-text="o.l"></button>
+                </div>
+              </template>
+              <p x-show="term && !matchOptions(f, term).length" class="py-3 px-2 text-[13px] text-gray-500">No one matches</p>
+            </div>
+          </div>
+        </template>
+
+        <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+          <button type="button" @click="open = !open"
+                  class="py-1.5 px-3 inline-flex items-center gap-x-1.5 text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50 focus:bg-gray-50">
+            <i data-lucide="arrow-down-up" class="size-4 text-gray-400"></i>
+            <span x-text="sort === 'new' ? 'Newest first' : 'Oldest first'"></span>
+            <i data-lucide="chevron-down" class="size-4 text-gray-400"></i>
+          </button>
+          <div x-show="open" x-transition.opacity x-cloak class="absolute end-0 z-20 mt-1 min-w-40 p-1 bg-white border border-gray-200 rounded-xl shadow-lg">
+            <template x-for="o in [['new', 'Newest first'], ['old', 'Oldest first']]" :key="o[0]">
+              <button type="button" @click="setSort(o[0]); open = false" class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start text-gray-800 hover:bg-gray-100">
+                <span x-text="o[1]"></span>
+                <span x-show="sort === o[0]" class="inline-flex"><i data-lucide="check" class="size-4 text-primary-600"></i></span>
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <button type="button" @click="exportCsv()" :disabled="exporting" title="Download this list as a spreadsheet (CSV)"
+                class="py-1.5 px-3 inline-flex items-center gap-x-1.5 text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50 disabled:opacity-50 disabled:pointer-events-none">
+          <span x-show="exporting" class="animate-spin size-3.5 border-2 border-current border-t-transparent rounded-full"></span>
+          <span x-show="!exporting" class="inline-flex"><i data-lucide="download" class="size-4 text-gray-400"></i></span>
+          Download
+        </button>
+      </div>
+    </div>
+
+    <!-- Card -->
+    <div class="mt-6">
+
+      <!-- Older than history -->
+      <div x-show="!empty && beforeRetention" x-cloak class="mb-6 py-2.5 px-3 flex gap-x-2 rounded-lg bg-gray-50 text-sm text-gray-800">
+        <i data-lucide="info" class="shrink-0 size-4 mt-0.5 text-gray-500"></i>
+        <p>Activity before 12 Mar 2026 is no longer available. We keep history for 365 days.</p>
+      </div>
+
+      <!-- Loading -->
+      <div x-show="loading" class="space-y-8" aria-busy="true">
+        <template x-for="i in 5" :key="i">
+          <div class="flex gap-x-4">
+            <div class="size-8 rounded-full bg-gray-100 animate-pulse"></div>
+            <div class="flex-1 space-y-2 pt-1"><div class="h-3.5 w-2/3 rounded bg-gray-100 animate-pulse"></div><div class="h-3 w-1/3 rounded bg-gray-100 animate-pulse"></div></div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Nothing recorded yet -->
+      <div x-show="empty" x-cloak class="py-16 px-6 text-center">
+        <span class="mx-auto flex size-11 items-center justify-center rounded-full bg-gray-100 text-gray-500"><i data-lucide="history" class="size-5"></i></span>
+        <h3 class="mt-4 text-base font-semibold text-gray-900">No activity yet</h3>
+        <p class="mt-1 text-sm text-gray-500 max-w-md mx-auto">When someone in your team adds, changes or deletes a video, a team member or a setting, you'll see it here. We started recording on 9 Dec 2026.</p>
+      </div>
+
+      <!-- No matches -->
+      <div x-show="!empty && !loading && !results.length" x-cloak class="py-16 px-6 text-center">
+        <h3 class="text-base font-semibold text-gray-900">No activity matches these filters</h3>
+        <p class="mt-1 text-sm text-gray-500" x-text="beforeRetention ? 'The oldest activity we still have is from 12 Mar 2026.' : 'Try a different search, or show all activity.'"></p>
+        <button type="button" @click="clearAll()" class="mt-4 py-2 px-3 text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50">Show all activity</button>
+      </div>
+
+      <!-- Timeline (copied from Event Logs) -->
+      <div x-show="!empty && !loading && results.length">
+        <template x-for="g in groups" :key="g.label">
+          <div>
+            <!-- Date -->
+            <div class="relative pb-1 after:absolute after:top-4 after:bottom-0 after:start-4 after:w-px after:bg-gray-300 after:-translate-x-1/2">
+              <div class="w-full flex gap-x-4">
+                <span class="relative z-[1] flex shrink-0 justify-center items-center w-8"><span class="size-2 bg-white border border-gray-300 rounded-full"></span></span>
+                <span class="grow text-xs text-gray-500" x-text="g.label"></span>
+              </div>
+            </div>
+
+            <template x-for="(e, i) in g.items" :key="e.id">
+              <div class="relative after:absolute after:top-8 after:bottom-0 after:start-4 after:w-px after:border-s after:border-dashed after:border-gray-300 after:-translate-x-1/2"
+                   :class="i === g.items.length - 1 ? 'pb-8 after:hidden' : 'pb-10'">
+                <div class="w-full flex gap-x-4">
+                  <span class="flex shrink-0 justify-center items-center size-8 bg-gray-100 text-gray-500 rounded-full"><i :data-lucide="iconFor(e)" class="size-3.5"></i></span>
+
+                  <div class="grow min-w-0 mt-1 flex flex-col gap-y-2">
+                    <!-- Sentence -->
+                    <p class="text-sm leading-6">
+                      <button type="button" @click="byActor(e)" :title="'Show only what ' + actorName(e) + ' did'" class="font-medium text-gray-800 underline decoration-gray-300 decoration-dotted underline-offset-4 hover:text-primary-600 hover:decoration-primary-600" x-text="actorName(e)"></button>
+                      <span x-html="sentence(e)"></span>
+                    </p>
+
+                    <!-- Several fields changed: list, as Event Logs -->
+                    <div x-show="e.changes && e.changes.length > 1 && e.action !== 'asset.moved'" class="flex flex-col gap-y-1">
+                      <template x-for="c in (e.changes || [])" :key="c.f">
+                        <div class="py-0.5 flex flex-wrap items-center gap-x-2">
+                          <span class="text-xs text-gray-600 w-full sm:w-40" x-text="c.f"></span>
+                          <template x-if="c.to === 'On' || c.to === 'Off'">
+                            <span class="text-xs font-medium" :class="c.to === 'On' ? 'text-emerald-600' : 'text-red-600'" x-text="c.to === 'On' ? 'Enabled' : 'Disabled'"></span>
+                          </template>
+                          <template x-if="c.from === 'redacted'">
+                            <span class="text-xs text-gray-500">Changed (hidden for security)</span>
+                          </template>
+                          <template x-if="c.to !== 'On' && c.to !== 'Off' && c.from !== 'redacted'">
+                            <span class="min-w-0 inline-flex flex-wrap items-center gap-x-1 break-all">
+                              <span class="text-sm text-gray-500 line-through" x-text="c.from"></span>
+                              <span class="text-gray-400 text-xs mx-1">&rarr;</span>
+                              <span class="text-sm text-gray-800 font-medium" x-text="c.to"></span>
+                            </span>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+
+                    <!-- Videos inside a folder / bulk action -->
+                    <div x-show="e.items">
+                      <button type="button" @click="toggle(e.id)" class="text-xs font-medium text-primary-600 hover:underline" x-text="openId === e.id ? 'Hide ' + itemWord(e) : 'Show ' + itemWord(e)"></button>
+                      <ul x-show="openId === e.id" x-cloak class="mt-1.5 flex flex-col gap-y-1 text-sm text-gray-800">
+                        <template x-for="n in (e.items ? e.items.names : [])" :key="n"><li x-text="n"></li></template>
+                        <li x-show="e.items && e.items.count > e.items.names.length" class="text-gray-500" x-text="e.items && ('and ' + (e.items.count - e.items.names.length) + ' more')"></li>
+                      </ul>
+                    </div>
+
+                    <p x-show="e.trash" class="text-xs text-gray-800" x-text="e.trash"></p>
+
+                    <!-- Time · browser · IP -->
+                    <p class="text-xs leading-5 text-gray-500" x-html="metaHtml(e)"></p>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <!-- Load more -->
+      <div x-show="!empty && !loading && shown < results.length" class="ps-12 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <button type="button" @click="loadMore()" :disabled="loadingMore"
+                class="py-2 px-3 inline-flex items-center gap-x-1.5 text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50 disabled:opacity-50 disabled:pointer-events-none">
+          <span x-show="loadingMore" class="animate-spin size-3.5 border-2 border-current border-t-transparent rounded-full"></span>
+          Load more
+        </button>
+        <p class="text-sm text-gray-500" x-text="'Showing ' + shown + ' of ' + results.length"></p>
+      </div>
+    </div>
+  </div>
+
+  {{ toast_provider() }}
+</div>
+
+{% set proto_groups = [
+  { name: "Page", key: "state", default: "default", states: [
+    ["default", "Latest activity (default)"],
+    ["filtered", "Filtered: deleted items"],
+    ["history", "Opened from View history"],
+    ["by_member", "Clicked a name: one member"],
+    ["more", "Folder videos shown"],
+    ["no_results", "No matching entries"],
+    ["retention", "Month older than history"],
+    ["loading", "Loading"],
+    ["empty", "Nothing recorded yet"],
+    ["export_failed", "Export failed"],
+    ["denied", "No permission"]
+  ] }
+] %}
+{% set proto_event = "al-state" %}
+{% include "../../includes/prototype_states.html" %}
+{% include "./includes/script.html" %}
+{% endblock %}
