@@ -87,15 +87,15 @@
   const AL_GREY = (s) => '<span class="text-gray-500">' + s + '</span>';
   const AL_OLD = (s) => '<span class="text-gray-500 line-through">' + AL_ESC(s) + '</span>';
   const AL_NEW = (s) => '<span class="text-gray-800 font-medium">' + AL_ESC(s) + '</span>';
-  const AL_MONTHS = [['2026-12', 'December 2026'], ['2026-11', 'November 2026'], ['2026-10', 'October 2026'], ['2026-09', 'September 2026'], ['2026-03', 'March 2026'], ['2026-02', 'February 2026']];
 
   document.addEventListener('alpine:init', () => {
     Alpine.data('auditLog', () => ({
       state: 'default', loading: false, exporting: false, empty: false,
       q: '', tType: '', tName: '', ip: '', page: 1, openId: null, sort: 'new', shown: AL_PER_PAGE, loadingMore: false,
-      filters: { month: '', action: '', member: '' },
+      filters: { action: '', member: '', source: '' },
+      // Date range from the ui-system picker: rangeText is what the picker shows ("Dec 3, 2026 → Dec 9, 2026")
+      rangeText: '', date: { from: null, to: null },
       filterDefs: [
-        { key: 'month', any: 'All months', options: AL_MONTHS.map(([v, l]) => ({ v, l })) },
         { key: 'action', any: 'All actions', options: [
           { group: 'Videos, folders and live streams' }, { v: 'asset.created', l: 'Created' }, { v: 'asset.updated', l: 'Edited' }, { v: 'asset.moved', l: 'Moved' },
           { v: 'asset.deleted', l: 'Deleted' }, { v: 'asset.restore_requested', l: 'Restored from trash' }, { v: 'asset.purge_requested', l: 'Permanently deleted' },
@@ -106,12 +106,24 @@
           { group: 'Account' }, { v: 'settings.updated', l: 'Settings changed' }, { v: 'payment_method.removed', l: 'Payment method removed' }] },
         // PRD filter: member. API key changes count as the key's owner. Removed members show by email.
         { key: 'member', any: 'Done by anyone', search: 'Search team members', options: [{ group: 'Team members' }, ...Object.entries(AL_PEOPLE).sort((a, b) => (a[1].removed - b[1].removed) || a[1].name.localeCompare(b[1].name)).map(([v, p]) => ({ v, l: p.removed ? p.email + ' (removed)' : p.name })),
-          { group: 'Not your team' }, { v: 'src:support', l: 'TPStreams Support' }, { v: 'src:system', l: 'Automatic cleanup' }] },
+        ] },
+        // PRD filter: source (how the change was made)
+        { key: 'source', any: 'Any source', options: [{ v: 'dashboard', l: 'Dashboard' }, { v: 'api', l: 'API key' }, { v: 'support', l: 'TPStreams Support' }, { v: 'system', l: 'Automatic cleanup' }] },
       ],
 
       init() {
         window.addEventListener('al-state', (e) => this.setState(e.detail.id));
         this.setState(window.protoGet ? window.protoGet('state') : 'default');
+        // "Show all activity" on an item's page links here with ?object_type=folder&object_id=4
+        const qs = new URLSearchParams(location.search), oid = Number(qs.get('object_id'));
+        if (oid) { const e = AL_ENTRIES.find((x) => x.id === oid && x.type === (qs.get('object_type') || x.type)); if (e) { this.tType = e.type; this.tName = e.name; } }
+        this.$watch('rangeText', (v) => {
+          const [a, b] = (v || '').split('→').map((x) => x && new Date(x.trim()));
+          if (!v) this.date = { from: null, to: null };
+          else if (a && b && !isNaN(a) && !isNaN(b)) this.date = { from: a, to: b };
+          else return;
+          this.shown = AL_PER_PAGE; this.flash();
+        });
         ['results', 'openId', 'shown', 'sort'].forEach((k) => this.$watch(k, () => this.icons()));
         // Links inside the sentences and the meta line filter the log
         this.$el.addEventListener('click', (ev) => {
@@ -126,14 +138,16 @@
 
       setState(s) {
         this.state = s; this.sort = 'new'; this.shown = AL_PER_PAGE; this.q = ''; this.tType = ''; this.tName = ''; this.ip = ''; this.openId = null;
-        this.filters = { month: '', action: '', member: '' };
+        this.filters = { action: '', member: '', source: '' }; this.setRange('');
         this.empty = s === 'empty'; this.loading = s === 'loading';
         if (s === 'filtered') this.filters.action = 'asset.deleted';
         if (s === 'history') { this.tType = 'folder'; this.tName = 'Interview series'; }
         if (s === 'by_member') this.filters.member = 'arjun';
                 if (s === 'more') this.openId = 4;
         if (s === 'no_results') this.q = 'Annual report';
-        if (s === 'retention') this.filters.month = '2026-02';
+        if (s === 'retention') this.setRange('Feb 1, 2026 → Feb 28, 2026');
+        if (s === 'chips') { this.setRange('Dec 3, 2026 → Dec 9, 2026'); this.filters.action = 'asset.deleted'; this.filters.source = 'dashboard'; this.q = 'Interview'; }
+        if (s === 'export_empty') { this.q = 'Annual report'; this.$nextTick(() => this.exportCsv()); }
         if (s === 'export_failed') this.$nextTick(() => this.exportCsv(true));
         this.icons();
       },
@@ -157,29 +171,53 @@
       setSort(v) { this.sort = v; this.shown = AL_PER_PAGE; this.flash(); },
       loadMore() { this.loadingMore = true; setTimeout(() => { this.shown += AL_PER_PAGE; this.loadingMore = false; }, 500); },
       flash() { this.loading = true; setTimeout(() => { this.loading = false; this.icons(); }, 300); },
-      clearAll() { this.filters = { month: '', action: '', member: '' }; this.q = ''; this.tType = ''; this.tName = ''; this.ip = ''; this.shown = AL_PER_PAGE; this.icons(); },
+      clearAll() { this.filters = { action: '', member: '', source: '' }; this.setRange(''); this.q = ''; this.tType = ''; this.tName = ''; this.ip = ''; this.shown = AL_PER_PAGE; this.icons(); },
       top() { this.shown = AL_PER_PAGE; this.openId = null; window.scrollTo({ top: 0, behavior: 'smooth' }); },
       byMember(who) { this.clearScope(); this.filters.member = who; this.top(); },
       byIp(ip) { this.clearScope(); this.ip = ip; this.top(); },
-      byActor(e) { this.byMember(e.who || 'src:' + e.src); },
+      byActor(e) { if (e.who) this.byMember(e.who); else { this.clearScope(); this.filters.source = e.src; this.top(); } },
       showItem(id) { const e = AL_ENTRIES.find((x) => x.id === id); if (!e) return; this.clearScope(); this.tType = e.type; this.tName = e.name; this.top(); },
       clearScope() { this.filters.member = ''; this.tType = ''; this.tName = ''; this.ip = ''; },
-      get scopeText() {
-        if (this.tName) return 'Showing everything that happened to the ' + this.tType + ' ' + this.tName;
-        if (this.filters.member) { const m = this.filters.member; return 'Showing everything done by ' + (m === 'src:support' ? 'TPStreams Support' : m === 'src:system' ? 'the automatic trash cleanup' : this.personName(AL_PEOPLE[m])); }
-        if (this.ip) return 'Showing everything done from the network (IP address) ' + this.ip;
-        return '';
+      // Active filters as removable chips
+      get chips() {
+        const c = [], f = this.filters, defs = Object.fromEntries(this.filterDefs.map((d) => [d.key, d]));
+        if (this.tName) c.push({ k: 'item', l: this.tType.charAt(0).toUpperCase() + this.tType.slice(1) + ': ' + this.tName });
+        if (this.q.trim()) c.push({ k: 'q', l: 'Search: ' + this.q.trim() });
+        if (this.date.from) c.push({ k: 'date', l: this.dateLabel });
+        ['action', 'member', 'source'].forEach((k) => { if (f[k]) c.push({ k, l: (k === 'member' ? 'Done by ' : k === 'source' ? 'Source: ' : '') + this.optionLabel(defs[k], f[k]) }); });
+        return c;
       },
-      get beforeRetention() { return this.filters.month === '2026-02'; },
+      removeChip(k) {
+        if (k === 'item') { this.tType = ''; this.tName = ''; history.replaceState(null, '', location.pathname); }
+        else if (k === 'q') this.q = '';
+        else if (k === 'date') { this.setRange(''); return; }
+        else this.filters[k] = '';
+        this.shown = AL_PER_PAGE; this.flash();
+      },
+      // Tell the picker to show a range ('' clears it); its x_model then updates rangeText and the list
+      setRange(v) { this.rangeText = v; this.date = { from: null, to: null }; this.$nextTick(() => window.dispatchEvent(new CustomEvent('set-date-value', { detail: { name: 'al-range', value: v } }))); },
+      get dateLabel() {
+        const f = (d, y) => d.toLocaleDateString('en-GB', y ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+        const { from, to } = this.date;
+        if (!from) return '';
+        return from.getTime() === to.getTime() ? f(from, true) : f(from, from.getFullYear() !== to.getFullYear()) + ' – ' + f(to, true);
+      },
+      // [start, end) for the current date filter
+      get dateBounds() {
+        const { from, to } = this.date;
+        return from ? [from, new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)] : null;
+      },
+      get beforeRetention() { const b = this.dateBounds; return !!b && b[0] < new Date(2026, 2, 12); },
       get results() {
-        const q = this.q.trim().toLowerCase(), f = this.filters;
+        const q = this.q.trim().toLowerCase(), f = this.filters, b = this.dateBounds;
         return AL_ENTRIES.filter((e) => {
           if (this.tName && !(e.type === this.tType && e.name === this.tName)) return false;
           if (this.ip && e.ip !== this.ip) return false;
           if (q && !(e.name.toLowerCase().includes(q) || (e.items && e.items.names.some((n) => n.toLowerCase().includes(q))))) return false;
           if (f.member && (f.member.startsWith('src:') ? e.src !== f.member.slice(4) : e.who !== f.member)) return false;
           if (f.action && e.action !== f.action) return false;
-          if (f.month) { const m = e.at.getFullYear() + '-' + String(e.at.getMonth() + 1).padStart(2, '0'); if (m !== f.month) return false; }
+          if (f.source && e.src !== f.source) return false;
+          if (b && (e.at < b[0] || e.at >= b[1])) return false;
           return true;
         }).sort((a, b) => this.sort === 'new' ? b.at - a.at : a.at - b.at);
       },
@@ -266,7 +304,8 @@
         setTimeout(() => {
           this.exporting = false;
           if (fail) this.$dispatch('toast', { title: "Couldn't download the audit log", description: 'Nothing was downloaded. Please try again.', variant: 'error' });
-          else this.$dispatch('toast', { title: 'Audit log downloaded', description: this.results.length + ' entries saved as a spreadsheet you can open in Excel or Google Sheets.', variant: 'success' });
+          else if (!this.results.length) this.$dispatch('toast', { title: 'Audit log downloaded', description: 'Nothing matches your filters, so the file has only the column headings.', variant: 'success' });
+          else this.$dispatch('toast', { title: 'Audit log downloaded', description: this.results.length + (this.chips.length ? ' filtered' : '') + ' entries saved as a spreadsheet you can open in Excel or Google Sheets.', variant: 'success' });
         }, 900);
       },
     }));
