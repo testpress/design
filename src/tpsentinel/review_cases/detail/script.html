@@ -407,19 +407,75 @@
           this.openEvidence(d.request.what === 'snapshots' ? 'periodic' : 'recordings');
           this.$nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
         },
-        // ---------- Evidence export: size and export for every Session in this workspace ----------
+        // ---------- Evidence export: size and export for selected categories across all Sessions ----------
         exportState: 'idle', // idle | preparing | ready
-        get evidenceTotals() {
+        exportReadyKey: '',
+        exportCategories: [
+          { key: 'periodic_snapshots', label: 'Periodic snapshots' },
+          { key: 'anomaly_snapshots', label: 'Anomaly snapshots' },
+          { key: 'anomaly_clips', label: 'Anomaly clips' },
+          { key: 'session_recordings', label: 'Session recordings' },
+          { key: 'face_verification_images', label: 'Face verification images' },
+        ],
+        exportSelectedCategories: [
+          'periodic_snapshots',
+          'anomaly_snapshots',
+          'anomaly_clips',
+          'session_recordings',
+          'face_verification_images',
+        ],
+        get exportCategoryStats() {
           const snaps = d.sessions.reduce((t, s) => t + s.coverage.snapshots.got, 0);
+          const anomSnaps = d.events.length;
           const recs = d.sessionMedia.filter(m => m.kind === 'recording');
+          const recsMb = recs.reduce((t, r) => t + r.length / 60000 * 2.5, 0);
           const clips = d.events.reduce((t, e) => t + e.artifacts.length, 0);
-          // Rough sizes: snapshot ~0.3 MB, recording ~2.5 MB a minute, clip ~4 MB
-          const mb = snaps * 0.3 + recs.reduce((t, r) => t + r.length / 60000 * 2.5, 0) + clips * 4;
-          return { files: snaps + recs.length + clips, size: mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB` };
+          const faceImages = d.sessions.filter(s => s.identity).length * 2;
+          const fmt = mb => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`);
+          return {
+            periodic_snapshots: { files: snaps, mb: snaps * 0.3, size: fmt(snaps * 0.3), available: snaps > 0 && snaps * 0.3 > 0 },
+            anomaly_snapshots: { files: anomSnaps, mb: anomSnaps * 0.3, size: fmt(anomSnaps * 0.3), available: anomSnaps > 0 && anomSnaps * 0.3 > 0 },
+            anomaly_clips: { files: clips, mb: clips * 4, size: fmt(clips * 4), available: clips > 0 && clips * 4 > 0 },
+            session_recordings: { files: recs.length, mb: recsMb, size: fmt(recsMb), available: recs.length > 0 && recsMb > 0 },
+            face_verification_images: { files: faceImages, mb: 0, size: faceImages ? `${faceImages} ${faceImages === 1 ? 'file' : 'files'}` : '0.0 MB', available: faceImages > 0 },
+          };
+        },
+        get exportIsCustomSelection() {
+          return this.exportCategories.some(
+            c => this.exportCategoryStats[c.key].available && !this.exportSelectedCategories.includes(c.key)
+          );
+        },
+        get exportSelectionKey() {
+          return [...this.exportSelectedCategories].sort().join(',');
+        },
+        get exportMatchesReady() {
+          return this.exportState === 'ready' && this.exportSelectionKey === this.exportReadyKey;
+        },
+        get exportHasAnyEvidence() {
+          return Object.values(this.exportCategoryStats).some(s => s.available);
+        },
+        get evidenceTotals() {
+          const stats = this.exportCategoryStats;
+          let files = 0, mb = 0, hasFaceVerification = false;
+          for (const key of this.exportSelectedCategories) {
+            const s = stats[key];
+            if (!s || !s.available) continue;
+            files += s.files;
+            mb += s.mb;
+            if (key === 'face_verification_images' && s.files > 0) hasFaceVerification = true;
+          }
+          const size = mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
+          return { files, mb, size, hasFaceVerification };
+        },
+        toggleExportCategory(key) {
+          this.exportSelectedCategories = this.exportSelectedCategories.includes(key)
+            ? this.exportSelectedCategories.filter(x => x !== key)
+            : [...this.exportSelectedCategories, key];
         },
         exportEvidence() {
+          const key = this.exportSelectionKey;
           this.exportState = 'preparing';
-          setTimeout(() => { this.exportState = 'ready'; }, 2500);
+          setTimeout(() => { this.exportReadyKey = key; this.exportState = 'ready'; }, 2500);
         },
 
         get enrolledOn() {
