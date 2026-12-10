@@ -63,3 +63,133 @@
     </div>
   </template>
 {% endcall %}
+
+{% call modal(
+  id="cd-export",
+  title="Export evidence",
+  description="Choose which evidence categories to include in the ZIP.",
+  size="md",
+  variant="primary",
+  confirm_text="Export ZIP",
+  cancel_text="Cancel",
+  confirm_attrs=':disabled="!evidenceTotals.files || exportOverLimit || exportMatchesReady"'
+) %}
+  <div class="space-y-3 -mb-3">
+    <div class="flex flex-col border border-card-line rounded-lg divide-y divide-card-line overflow-hidden">
+      <div class="flex items-center gap-3 py-2.5 px-4 bg-muted/40 text-xs font-medium text-muted-foreground-1">
+        <label class="flex-1 min-w-0 flex items-center gap-3 cursor-pointer select-none">
+          <input type="checkbox"
+                 :checked="exportAllSelected"
+                 :indeterminate.prop="exportSomeSelected && !exportAllSelected"
+                 @change="toggleAllExportCategories()"
+                 class="shrink-0 size-4 bg-transparent border-line-3 rounded-sm shadow-2xs text-primary focus:ring-0 focus:ring-offset-0 checked:bg-primary-checked checked:border-primary-checked indeterminate:bg-primary-checked indeterminate:border-primary-checked" />
+          <span>Evidence category</span>
+        </label>
+        <span class="w-16 shrink-0 text-end">Files</span>
+        <span class="w-28 shrink-0 text-end">Size</span>
+      </div>
+
+      <template x-for="cat in exportCategories" :key="cat.key">
+        <label class="flex items-center gap-3 py-3 px-4 text-sm"
+               :class="exportCategoryStats[cat.key].available ? 'text-foreground hover:bg-muted/40 cursor-pointer' : 'text-muted-foreground-1 opacity-50 cursor-not-allowed'">
+          <span class="flex-1 min-w-0 flex items-center gap-3">
+            <input type="checkbox"
+                   :checked="exportCategoryStats[cat.key].available && exportSelectedCategories.includes(cat.key)"
+                   :disabled="!exportCategoryStats[cat.key].available"
+                   @change="toggleExportCategory(cat.key)"
+                   class="shrink-0 size-4 bg-transparent border-line-3 rounded-sm shadow-2xs text-primary focus:ring-0 focus:ring-offset-0 checked:bg-primary-checked checked:border-primary-checked disabled:opacity-50 disabled:pointer-events-none" />
+            <span class="truncate" x-text="cat.label"></span>
+          </span>
+          <span class="w-16 shrink-0 text-end text-muted-foreground-1 tabular-nums" x-text="exportCategoryStats[cat.key].files"></span>
+          <span class="w-28 shrink-0 text-end whitespace-nowrap tabular-nums"
+                :class="cat.key === 'face_verification_images' && exportCategoryStats[cat.key].available ? 'font-normal text-muted-foreground-1' : (exportCategoryStats[cat.key].available ? 'font-medium text-foreground' : 'font-normal text-muted-foreground-1')"
+                x-text="cat.key === 'face_verification_images' && exportCategoryStats[cat.key].available ? 'Not tracked' : exportCategoryStats[cat.key].size"></span>
+        </label>
+      </template>
+
+      <div class="flex items-center gap-3 py-2.5 px-4 bg-muted/40 text-sm font-semibold">
+        <span class="flex-1 min-w-0 ps-7 text-foreground">Selected total</span>
+        <span class="w-16 shrink-0 text-end text-foreground tabular-nums" x-text="evidenceTotals.files.toLocaleString()"></span>
+        <span class="w-28 shrink-0 text-end text-foreground whitespace-nowrap tabular-nums">
+          <template x-if="evidenceTotals.mb > 0 || !evidenceTotals.hasFaceVerification">
+            <span>
+              <template x-if="evidenceTotals.hasFaceVerification"><span class="text-xs font-normal">≈ </span></template>
+              <span x-text="evidenceTotals.size"></span>
+            </span>
+          </template>
+          <template x-if="evidenceTotals.mb === 0 && evidenceTotals.hasFaceVerification">
+            <span class="font-normal text-muted-foreground-1">Not tracked</span>
+          </template>
+        </span>
+      </div>
+    </div>
+
+    <!-- Error: no category selected -->
+    <div x-show="!evidenceTotals.files" x-cloak class="bg-red-50 border border-red-200 text-sm text-red-800 rounded-lg p-4 dark:bg-red-500/20 dark:border-red-900 dark:text-red-400" role="alert" tabindex="-1" aria-labelledby="cd-export-empty-error-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-empty-error-label" class="text-sm font-semibold">
+            No category selected
+          </h3>
+          <div class="mt-1 text-sm text-red-800 dark:text-red-300">
+            Select at least one category to export.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error: exceeds 10 GB limit -->
+    <div x-show="evidenceTotals.files && exportOverLimit" x-cloak class="bg-red-50 border border-red-200 text-sm text-red-800 rounded-lg p-4 dark:bg-red-500/20 dark:border-red-900 dark:text-red-400" role="alert" tabindex="-1" aria-labelledby="cd-export-limit-error-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-limit-error-label" class="text-sm font-semibold">
+            Export size exceeds 10 GB
+          </h3>
+          <div class="mt-1 text-sm text-red-800 dark:text-red-300">
+            Deselect a category to stay under the 10 GB limit.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Warning: exact same ZIP already ready -->
+    <div x-show="evidenceTotals.files && !exportOverLimit && exportMatchesReady" x-cloak class="bg-yellow-50 border border-yellow-200 text-sm text-yellow-800 rounded-lg p-4 dark:bg-yellow-500/20 dark:border-yellow-900 dark:text-yellow-500" role="alert" tabindex="-1" aria-labelledby="cd-export-uptodate-warn-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-uptodate-warn-label" class="text-sm font-semibold">
+            Existing ZIP is already up to date
+          </h3>
+          <div class="mt-1 text-sm text-yellow-800 dark:text-yellow-300">
+            Change categories to generate a new export.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Warning: existing ZIP will be replaced -->
+    <div x-show="evidenceTotals.files && !exportOverLimit && exportState === 'ready' && !exportMatchesReady" x-cloak class="bg-yellow-50 border border-yellow-200 text-sm text-yellow-800 rounded-lg p-4 dark:bg-yellow-500/20 dark:border-yellow-900 dark:text-yellow-500" role="alert" tabindex="-1" aria-labelledby="cd-export-replace-warn-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-replace-warn-label" class="text-sm font-semibold">
+            Existing ZIP will be replaced
+          </h3>
+          <div class="mt-1 text-sm text-yellow-800 dark:text-yellow-300">
+            The current ZIP will be deleted once the new ZIP is ready.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endcall %}
