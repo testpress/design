@@ -1,0 +1,119 @@
+<script>
+  // Prototype data and state for the interactive live stream page. ?state=scheduled|ready|live|processing|ended
+  function interactiveStream() {
+    const names = ['Priya Raman', 'Arjun Mehta', 'Kavya Nair', 'Rahul Verma', 'Sneha Iyer', 'Vikram Rao', 'Ananya Das', 'Rohan Gupta',
+      'Meera Pillai', 'Aditya Joshi', 'Divya Menon', 'Karan Shah', 'Nisha Reddy', 'Siddharth Bose', 'Pooja Kulkarni', 'Harish Kumar',
+      'Lakshmi S', 'Varun Patel', 'Ishita Sen', 'Manoj T', 'Fatima Khan', 'Deepak Singh', 'Swathi R', 'Gokul Krishnan', 'Neha Agarwal',
+      'Imran Sheikh', 'Bhavana M', 'Suresh Babu', 'Aarti Desai', 'Naveen Chandra', 'Ritu Malhotra', 'Ajay Kannan', 'Shreya Ghosh',
+      'Prakash V', 'Jyothi Lal', 'Tarun Bhat', 'Keerthana P', 'Ashwin Raj', 'Sanjana Murthy', 'Yusuf Ali', 'Revathi K', 'Nikhil Jain',
+      'Asha Thomas', 'Dinesh Prabhu', 'Uma Shankar', 'Gautam Roy'];
+    const minute = n => { const t = 2 + n, h = 4 + Math.floor(t / 60); return h + ':' + String(t % 60).padStart(2, '0') + ' PM'; };
+    // Each guest: what they typed on the join page (email / phone may be empty) and their times.
+    // `end` is the minute the stream is at: 72 once ended, 42 while live.
+    const makePeople = (end, live) => names.slice(0, live ? 31 : names.length).map((name, i) => {
+      const start = Math.min(end - 3, i % 7 + (i > 20 ? 6 : 0));
+      const here = live && i % 4 !== 1;
+      const left = here ? end : Math.min(end, start + Math.max(3, Math.round((end - start) * (1 - (i % 5) * 0.15 - i / 120))));
+      return {
+        name,
+        email: i % 6 === 4 ? '' : name.toLowerCase().replace(/[^a-z ]/g, '').replace(' ', '.') + '@gmail.com',
+        phone: i % 5 === 2 ? '' : '+91 98' + String(41000000 + i * 137911).slice(0, 3) + ' ' + String(10000 + i * 7919).slice(-5),
+        here, watch: left - start, first: minute(start), last: minute(left),
+      };
+    }).sort((a, b) => b.watch - a.watch);
+    const people = makePeople(72, false);
+    // Viewers per minute: quick rise, early peak, slow drop
+    const series = Array.from({ length: 73 }, (_, m) => Math.round(m < 6 ? m * 6 : 34 + 8 * Math.sin(m / 9) - Math.max(0, m - 50) * 0.9 + (m % 3)));
+
+    return {
+      state: new URLSearchParams(location.search).get('state') || 'scheduled',
+      attendees: people,
+      query: '', page: 1, perPage: 10,
+      copied: '',
+      fields: { email: true, phone: true },
+      draft: { email: true, phone: true },
+      seconds: 42 * 60 + 10,
+      hover: null,
+      joinLink: 'https://app.tpstreams.com/live/join/9mpasc/BKCKNXh4Q7x',
+
+      init() {
+        if (this.state === 'live') {
+          // Live: 42 minutes in, so no time is later than 4:44 PM
+          this.attendees = makePeople(42, true);
+          setInterval(() => { this.seconds++; }, 1000);
+        }
+        window.addEventListener('open-modal-guest-details', () => { this.draft = { ...this.fields }; });
+        window.addEventListener('modal-confirmed-guest-details', () => { this.fields = { ...this.draft }; });
+        window.addEventListener('modal-confirmed-stop-live', () => this.go('processing'));
+      },
+
+      get hasStarted() { return ['live', 'processing', 'ended'].includes(this.state); },
+      get hasEnded() { return ['processing', 'ended'].includes(this.state); },
+      get watchingNow() { return this.attendees.filter(p => p.here).length; },
+      get peak() { return Math.max(...this.points); },
+      get peakTime() { return minute(this.points.indexOf(this.peak)); },
+      get elapsed() {
+        const s = this.seconds, h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+        return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0');
+      },
+      get elapsedShort() { return Math.floor(this.seconds / 60) + ' min'; },
+
+      get guestFieldsText() {
+        return ['Name', this.fields.email && 'email', this.fields.phone && 'phone number'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+      },
+      get embedCode() {
+        return '<iframe src="https://app.tpstreams.com/live/join/9mpasc/BKCKNXh4Q7x/embed/" allow="camera; microphone; display-capture; autoplay; fullscreen" width="100%" height="560" frameborder="0"></iframe>';
+      },
+
+      // Attendees list
+      get filtered() {
+        const q = this.query.trim().toLowerCase();
+        return q ? this.attendees.filter(p => (p.name + ' ' + p.email + ' ' + p.phone).toLowerCase().includes(q)) : this.attendees;
+      },
+      get pages() { return Math.max(1, Math.ceil(this.filtered.length / this.perPage)); },
+      // Page numbers: all of them up to 7; past that first, last and around the current page, gaps as "…"
+      get pageList() {
+        const n = this.pages, c = this.page, out = [];
+        for (let i = 1; i <= n; i++) {
+          if (n <= 7 || i === 1 || i === n || Math.abs(i - c) <= 1) out.push(i);
+          else if (out[out.length - 1] !== '…') out.push('…');
+        }
+        return out;
+      },
+      get pageRows() { return this.filtered.slice((this.page - 1) * this.perPage, this.page * this.perPage); },
+
+      // Chart: y axis in steps of 15, x labels every 15 minutes, values in % of the plot
+      get points() { return this.state === 'live' ? series.slice(0, 43) : series; },
+      get chartMax() { return Math.ceil(Math.max(...this.points) / 15) * 15; },
+      get yTicks() { const t = []; for (let v = 0; v <= this.chartMax; v += 15) t.push(v); return t; },
+      get xTicks() {
+        const n = this.points.length - 1, t = [];
+        // Round quarter hours (4:15, 4:30 …); on phones only every other one
+        for (let i = 13, k = 0; i <= n - 4; i += 15, k++) t.push({ i, pct: i / n * 100, label: minute(i), minor: k % 2 === 0 });
+        return t;
+      },
+      xy(i, v) { return [i / (this.points.length - 1) * 600, 200 - v / this.chartMax * 200]; },
+      get chartLine() { return this.points.map((v, i) => (i ? 'L' : 'M') + this.xy(i, v).join(' ')).join(' '); },
+      get hoverPct() { return this.hover === null ? 0 : this.hover / (this.points.length - 1) * 100; },
+      get hoverYPct() { return this.hover === null ? 0 : this.points[this.hover] / this.chartMax * 100; },
+      get hoverTime() { return this.hover === null ? '' : minute(this.hover); },
+      get hoverValue() { return this.hover === null ? '' : this.points[this.hover]; },
+      onChartMove(e) {
+        const r = e.currentTarget.getBoundingClientRect();
+        this.hover = Math.max(0, Math.min(this.points.length - 1, Math.round((e.clientX - r.left) / r.width * (this.points.length - 1))));
+      },
+      copy(key, text) {
+        navigator.clipboard?.writeText(text);
+        this.copied = key;
+        setTimeout(() => { if (this.copied === key) this.copied = ''; }, 1600);
+      },
+      // Prototype: opening the stage tab is simulated by moving to the Live state.
+      goLive() { this.go('live'); },
+      openStage() {},
+      go(state) {
+        const q = new URLSearchParams(location.search); q.set('state', state);
+        location.search = q.toString();
+      },
+    };
+  }
+</script>

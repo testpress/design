@@ -1,0 +1,62 @@
+{#
+  Stats, YouTube Studio style, no box: key numbers in a row on top, then a clean line chart
+  (light grid lines, axis labels on the right and bottom, hover tooltip, no fill).
+  Data: Fermion's live event session stats.
+  While live it updates on its own about every 30 seconds. Hidden until the stream starts.
+#}
+{% macro metric(label, x_value, x_note="", x_show="") %}
+<div{% if x_show %} x-show="{{ x_show }}" x-cloak{% endif %}>
+  <p class="text-sm text-gray-500 whitespace-nowrap">{{ label }}</p>
+  <p class="mt-1 text-2xl font-semibold text-gray-900 tabular-nums" x-text="{{ x_value }}"></p>
+  {% if x_note %}<p class="mt-0.5 text-xs text-gray-500" x-text="{{ x_note }}"></p>{% endif %}
+</div>
+{% endmacro %}
+
+<section aria-label="Stats">
+  <div>
+    {# Key numbers #}
+    <div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:flex sm:flex-wrap sm:justify-between sm:gap-x-6">
+      {{ metric("Watching now", "watchingNow", x_show="state === 'live'") }}
+      {{ metric("Peak viewers", "peak", "'at ' + peakTime") }}
+      {{ metric("Attendees", "attendees.length") }}
+      {{ metric("Duration", "state === 'live' ? elapsedShort : '72 min'", "state === 'live' ? 'since 4:02 PM' : '4:02 to 5:14 PM'") }}
+      {{ metric("Chat messages", "state === 'live' ? 86 : 214", "state === 'live' ? '12 from you' : '38 from you'") }}
+      {{ metric("Polls", "state === 'live' ? 1 : 3") }}
+    </div>
+
+    {# Viewers over time #}
+    <div class="mt-8">
+      <h3 class="text-sm font-medium text-gray-800">Viewers over time</h3>
+      <div class="mt-4 pe-8" @mouseleave="hover = null">
+        <div class="relative h-56" @mousemove="onChartMove($event)">
+          {# Grid lines, y labels on the right #}
+          <template x-for="t in yTicks" :key="t">
+            <div class="absolute start-0 -end-8 flex items-center translate-y-1/2" :style="'bottom:' + (t / chartMax * 100) + '%'">
+              <div class="flex-1 border-t border-gray-100"></div>
+              <span class="w-8 ps-2 text-[11px] leading-none text-gray-400 tabular-nums" x-text="t"></span>
+            </div>
+          </template>
+          <svg viewBox="0 0 600 200" preserveAspectRatio="none" class="absolute inset-0 size-full overflow-visible" role="img" aria-label="Viewers over time">
+            <path :d="chartLine" class="text-primary-600" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>
+          {# Hover: line, dot, tooltip #}
+          <div x-show="hover !== null" x-cloak class="absolute inset-y-0 pointer-events-none" :style="'left:' + hoverPct + '%'">
+            <div class="absolute inset-y-0 border-s border-gray-300"></div>
+            <span class="absolute -translate-x-1/2 translate-y-1/2 size-2.5 rounded-full bg-primary-600 ring-2 ring-white" :style="'bottom:' + hoverYPct + '%'"></span>
+            <div class="absolute top-0 py-1.5 px-2.5 rounded-lg bg-gray-900 text-white text-xs whitespace-nowrap shadow"
+              :class="hoverPct > 70 ? '-translate-x-full -ms-2' : 'ms-2'">
+              <p class="text-gray-300" x-text="hoverTime"></p>
+              <p class="font-medium" x-text="hoverValue + ' watching'"></p>
+            </div>
+          </div>
+        </div>
+        {# x labels #}
+        <div class="relative h-4 mt-2">
+          <template x-for="x in xTicks" :key="x.i">
+            <span class="absolute -translate-x-1/2 text-[11px] text-gray-400 whitespace-nowrap" :class="x.minor && 'hidden sm:block'" :style="'left:' + x.pct + '%'" x-text="x.label"></span>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
