@@ -1,0 +1,164 @@
+---
+title: Join Live Stream
+---
+{% extends "layouts/tpstreams/base.html" %}
+{#
+  Guest join form and stage exit screens for an interactive (Fermion) live stream.
+  Basecamp to-do 10458617514, hub brief WIRMp9jx5Z. The stage itself is Fermion's; these are the screens around it.
+
+  Join form after Wrangle / Zoom guest join cards (Mobbin): one narrow centred column, logo top-left (Dialpad, Whereby).
+  "Live now" label above the title after Discord's stage card. Ended and exit screens use the ui-system empty state.
+
+  Prototype: ?state=  form · errors · joining · ended · host-left · guest-left · host-ended · guest-ended
+             ?fields= any of name,email,phone (the fields the host picked; default all three)
+#}
+{% from "../../ui-system/components/input.html" import input %}
+{% from "../../ui-system/components/button.html" import button %}
+{% from "../../ui-system/components/phone-input.html" import phone_input %}
+{% from "../../ui-system/components/empty-state.html" import empty_state %}
+
+{% block content %}
+<main x-data="guestJoin()" class="min-h-dvh flex flex-col bg-white">
+  {# Logo top-left, as Dialpad and Whereby guest pages do #}
+  <header class="px-4 sm:px-8 py-5">
+    <img src="{{ '/img/logo.svg' | url }}" alt="TPStreams" class="h-8 w-auto">
+  </header>
+
+  <div class="flex-1 flex items-center justify-center px-4 pb-24 pt-6">
+  <div class="w-full max-w-sm">
+
+    {# Heading. Join: a small "Live now" label above the stream title, as Discord's stage card does (Mobbin).
+       The other screens use the ui-system empty state below. #}
+    <div x-show="isForm">
+      <p x-show="isForm" class="mb-1.5 inline-flex items-center gap-x-1.5 text-xs font-semibold text-red-600">
+        <span class="size-1.5 rounded-full bg-red-600 animate-pulse"></span> Live now
+      </p>
+      <h1 class="text-xl font-semibold text-gray-900 truncate" x-text="title"></h1>
+      <p class="mt-1 text-sm text-gray-500">Enter your details to join.</p>
+    </div>
+
+    {# ---------- Join form ---------- #}
+    <template x-if="isForm">
+      <form @submit.prevent="join()" novalidate class="mt-8">
+        <div class="space-y-4">
+          <div x-show="fields.includes('name')">
+            {{ input("name", id="guest-name", label="Name", placeholder="Your full name", icon="user", x_model="form.name", x_error="errors.name", extra_attrs='autocomplete="name" :disabled="joining" x-init="$nextTick(() => $el.focus())"') }}
+          </div>
+
+          <div x-show="fields.includes('email')">
+            {{ input("email", id="guest-email", label="Email", type="email", placeholder="you@example.com", icon="mail", x_model="form.email", x_error="errors.email", extra_attrs='autocomplete="email" inputmode="email" :disabled="joining"') }}
+          </div>
+
+          <div x-show="fields.includes('phone')">
+            {{ phone_input("phone", id="guest-phone", x_model="form.phone", x_code_model="form.code", x_error="errors.phone", x_disabled="joining") }}
+          </div>
+        </div>
+
+        <div class="mt-6">
+          <div x-show="!joining">
+            {{ button("Join", variant="primary", size="lg", type="submit", full_width=true) }}
+          </div>
+          <div x-show="joining" x-cloak>
+            {{ button("Joining…", variant="primary", size="lg", loading=true, disabled=true, full_width=true) }}
+          </div>
+        </div>
+      </form>
+    </template>
+
+    {# ---------- Ended and stage exit screens: ui-system empty state, one per state ---------- #}
+    {% set detail_href = "/tpstreams/live_streams/interactive/?state=live" | url %}
+    <template x-if="state === 'ended'">
+      <div>{{ empty_state(title="This live stream has ended", description="It can no longer be joined.", icon="video-off", wrap_card=false, compact=true) }}</div>
+    </template>
+    <template x-if="state === 'host-left'">
+      <div>{{ empty_state(title="You left the stage", description="The live stream is still running for your guests.", icon="log-out", wrap_card=false, compact=true, secondary_action_text="Rejoin", secondary_action_href="?state=form", primary_action_text="Go to live stream page", primary_action_href=detail_href) }}</div>
+    </template>
+    <template x-if="state === 'guest-left'">
+      <div>{{ empty_state(title="You left the live stream", description="You can rejoin while it is running.", icon="log-out", wrap_card=false, compact=true, primary_action_text="Rejoin", primary_action_href="?state=form", primary_action_icon="log-in") }}</div>
+    </template>
+    <template x-if="state === 'host-ended'">
+      <div>{{ empty_state(title="The live stream has ended", description="You ended it for everyone.", icon="circle-check", wrap_card=false, compact=true, primary_action_text="Go to live stream page", primary_action_href=detail_href) }}</div>
+    </template>
+    <template x-if="state === 'guest-ended'">
+      <div>{{ empty_state(title="The live stream has ended", description="Thanks for joining.", icon="circle-check", wrap_card=false, compact=true) }}</div>
+    </template>
+
+  </div>
+  </div>
+
+  {# Prototype only: switch screens #}
+  <div x-data="{ open: false }" class="fixed bottom-4 right-4 z-[70]">
+    <div x-show="open" x-cloak @click.outside="open = false" class="mb-2 w-64 p-2 bg-white rounded-xl shadow-lg ring-1 ring-gray-200 text-sm">
+      <p class="px-2 pt-1 pb-1 text-xs font-medium text-gray-500">Guest: join form</p>
+      {% for s in [["form", "Empty form"], ["errors", "Errors"], ["joining", "Joining"], ["ended", "Live stream has ended"]] %}
+        <a href="?state={{ s[0] }}" class="block py-1.5 px-2 rounded-lg hover:bg-gray-100" :class="state === '{{ s[0] }}' ? 'bg-gray-100 font-medium text-gray-900' : 'text-gray-700'">{{ s[1] }}</a>
+      {% endfor %}
+      <a href="?state=form&fields=name" class="block py-1.5 px-2 rounded-lg text-gray-700 hover:bg-gray-100">Name only</a>
+      <p class="px-2 pt-3 pb-1 text-xs font-medium text-gray-500">After leaving the stage</p>
+      {% for s in [["host-left", "Host left, still live"], ["guest-left", "Guest left, still live"], ["host-ended", "Host: live stream ended"], ["guest-ended", "Guest: live stream ended"]] %}
+        <a href="?state={{ s[0] }}" class="block py-1.5 px-2 rounded-lg hover:bg-gray-100" :class="state === '{{ s[0] }}' ? 'bg-gray-100 font-medium text-gray-900' : 'text-gray-700'">{{ s[1] }}</a>
+      {% endfor %}
+    </div>
+    <div class="flex justify-end">
+      <button type="button" @click="open = !open" class="inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full bg-gray-900 text-white text-[13px] shadow-lg">
+        <i data-lucide="sliders-horizontal" class="size-3.5"></i> Prototype states
+      </button>
+    </div>
+  </div>
+</main>
+{% endblock content %}
+
+{% block script %}
+<script>
+  function guestJoin() {
+    const params = new URLSearchParams(location.search);
+    const state = params.get('state') || 'form';
+    const fields = (params.get('fields') || 'name,email,phone').split(',');
+
+
+    return {
+      state,
+      fields,
+      title: 'Physics revision class',
+      joining: state === 'joining',
+      form: state === 'errors'
+        ? { name: '', email: 'priya@gmail', code: '+91', phone: '98765' }
+        : { name: state === 'joining' ? 'Priya Raman' : '', email: state === 'joining' ? 'priya@gmail.com' : '', code: '+91', phone: state === 'joining' ? '98765 43210' : '' },
+      errors: { name: '', email: '', phone: '' },
+
+      get isForm() { return ['form', 'errors', 'joining'].includes(this.state); },
+
+      init() {
+        if (this.state === 'errors') this.validate();
+        // Icons inside x-if templates render after lucide's first pass
+        this.$nextTick(() => window.lucide && lucide.createIcons());
+      },
+
+      validate() {
+        const f = this.form;
+        const e = { name: '', email: '', phone: '' };
+        if (this.fields.includes('name')) {
+          if (!f.name.trim()) e.name = 'Enter your name.';
+          else if (f.name.trim().length > 100) e.name = 'Name can be up to 100 characters.';
+        }
+        if (this.fields.includes('email')) {
+          if (!f.email.trim()) e.email = 'Enter your email.';
+          else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) e.email = 'Enter a valid email, like name@example.com.';
+        }
+        if (this.fields.includes('phone')) {
+          const digits = f.phone.replace(/\D/g, '');
+          if (!digits) e.phone = 'Enter your phone number.';
+          else if (digits.length < 7 || digits.length > 15) e.phone = 'Enter a valid phone number.';
+        }
+        this.errors = e;
+        return !e.name && !e.email && !e.phone;
+      },
+
+      join() {
+        if (!this.validate()) return;
+        this.joining = true;
+      },
+    };
+  }
+</script>
+{% endblock script %}
