@@ -608,6 +608,7 @@
      @keydown.escape.window="menu = null"
      @scroll.window.passive="menu = null"
      @modal-confirmed-cd-reassign.window="runPending()"
+     @modal-confirmed-cd-export.window="exportEvidence()"
      class="pb-24 flex flex-col gap-5">
 
   <!-- Prototype: no access. Reveals no candidate details. -->
@@ -1939,28 +1940,54 @@
     
 
 
-<!-- Evidence export: how much evidence there is across all of the candidate's sessions in this workspace, and export it without leaving the review.
+
+<!-- Evidence export: how much evidence there is across all of the candidate's sessions in this workspace, and export selected categories without leaving the review.
      The Evidence summary card covers one session; this card covers all of them. -->
-<section class="bg-card border border-card-line shadow-2xs rounded-xl p-4 sm:p-5" aria-labelledby="evidence-export-heading">
+<section class="bg-card border border-card-line shadow-2xs rounded-xl p-4 sm:p-5"
+  aria-labelledby="evidence-export-heading">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 id="evidence-export-heading" class="text-base font-semibold text-foreground">Exports &amp; reports</h2>
-    <span class="text-sm text-muted-foreground-1" x-text="d.sessions.length === 1 ? '1 session' : `All ${d.sessions.length} sessions`"></span>
+    <span class="text-sm text-muted-foreground-1"
+      x-text="d.sessions.length === 1 ? '1 session' : `All ${d.sessions.length} sessions`"></span>
   </div>
 
-  <template x-if="evidenceTotals.files">
+  <template x-if="exportHasAnyEvidence">
     <div>
       <p class="mt-3 flex items-baseline gap-x-2">
-        <span class="text-2xl font-semibold text-foreground tabular-nums" x-text="evidenceTotals.size"></span>
-        <span class="text-sm text-muted-foreground-1 tabular-nums" x-text="`${evidenceTotals.files.toLocaleString()} files`"></span>
+        <template x-if="exportCardTotals.mb > 0 || !exportCardTotals.hasFaceVerification">
+          <span class="text-2xl font-semibold text-foreground tabular-nums">
+            <template x-if="exportCardTotals.hasFaceVerification"><span class="text-sm">≈</span> </template>
+            <span x-text="exportCardTotals.size"></span>
+          </span>
+        </template>
+        <span class="text-sm text-muted-foreground-1 tabular-nums"
+          x-text="`${exportCardTotals.files.toLocaleString()} ${exportCardTotals.files === 1 ? 'file' : 'files'}`"></span>
       </p>
 
       <!-- Export runs in the background; its state stays here, in the card -->
-      <p x-show="exportState === 'preparing'" class="mt-3 flex items-start gap-x-2 text-sm text-muted-foreground-2">
-        <span class="mt-0.5 shrink-0 animate-spin inline-block size-3.5 border-2 border-current border-t-transparent rounded-full text-primary" role="status" aria-label="Preparing"></span>
-        Preparing a ZIP of all sessions. You can keep reviewing.
+      <p x-show="exportState === 'preparing'" x-cloak class="mt-3 flex items-start gap-x-2 text-sm text-muted-foreground-2">
+        <span
+          class="mt-0.5 shrink-0 animate-spin inline-block size-3.5 border-2 border-current border-t-transparent rounded-full text-primary"
+          role="status" aria-label="Preparing"></span>
+        <span
+          x-text="exportReadyIsCustom ? 'Preparing a ZIP of selected evidence. You can keep reviewing.' : 'Preparing a ZIP of all sessions. You can keep reviewing.'"></span>
       </p>
-      <p x-show="exportState === 'ready'" x-cloak class="mt-3 text-sm text-foreground">
-        Your ZIP is ready. <span class="text-muted-foreground-1">The link works for 24 hours.</span>
+      <div x-show="exportState === 'ready'" x-cloak class="mt-3 space-y-1.5 text-sm">
+        <p class="text-foreground">
+          Your ZIP is ready. <span class="text-muted-foreground-1">The link works for 15 days.</span>
+        </p>
+        <p x-show="exportReadyCategoriesSummary" class="text-muted-foreground-1"
+          x-text="`Contains ${exportReadyIsCustom ? exportReadyCategoriesSummary : 'all evidence'} from ${exportReadySessionCount === 1 ? 'Session 1' : `Sessions 1 to ${exportReadySessionCount}`}.`">
+        </p>
+        <p x-show="exportReadyIsStale" class="pt-1 text-amber-700 dark:text-amber-500">
+          New evidence available since this export.
+        </p>
+      </div>
+      <p x-show="exportState === 'failed'" x-cloak class="mt-3 text-sm text-red-600 dark:text-red-500" role="alert">
+        Couldn’t prepare the ZIP export. Try again.
+      </p>
+      <p x-show="exportState === 'expired'" x-cloak class="mt-3 text-sm text-muted-foreground-1">
+        The previous ZIP export has expired.
       </p>
 
       <div class="mt-4 flex flex-wrap gap-2">
@@ -1981,13 +2008,18 @@
   
 
   
-    <button type="button" class="inline-flex items-center justify-center gap-x-1.5 font-medium rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden transition-colors py-1.5 px-2.5 text-[13px] bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:bg-layer-focus"   @click="exportEvidence()" :disabled="exportState === 'preparing'">
+    <button type="button" class="inline-flex items-center justify-center gap-x-1.5 font-medium rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden transition-colors py-1.5 px-2.5 text-[13px] bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:bg-layer-focus"   @click="$dispatch('open-modal-cd-export')" :disabled="exportState === 'preparing'">
   
 
     
     
 
-    <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Export evidence
+    <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" />
+</svg><span x-text="exportState === 'preparing' ? 'Preparing...' : (exportState === 'failed' || exportState === 'expired' ? 'Retry export' : 'Export evidence')">Export evidence</span>
 
     
 
@@ -2020,12 +2052,56 @@
     
     
 
-    <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download ZIP
+    <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" />
+</svg>Download ZIP
 
     
 
   
     </a>
+  
+
+
+        </template>
+        <template x-if="exportState === 'ready'">
+          
+
+  
+  
+  
+
+  
+  
+
+  
+
+  
+  
+  
+
+  
+    <button type="button" class="inline-flex items-center justify-center gap-x-1.5 font-medium rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden transition-colors py-1.5 px-2.5 text-[13px] bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:bg-layer-focus"   @click="$dispatch('open-modal-cd-export')">
+  
+
+    
+    
+
+    <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" />
+</svg>New export
+
+    
+
+  
+    </button>
   
 
 
@@ -2052,7 +2128,14 @@
     
     
 
-    <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>PDF report
+    <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</svg>PDF report
 
     
 
@@ -2066,11 +2149,11 @@
   </template>
 
   <!-- Empty: nothing to size or export -->
-  <template x-if="!evidenceTotals.files">
-    <p class="mt-3 text-sm text-muted-foreground-2">No evidence was collected for this candidate, so there’s nothing to export.</p>
+  <template x-if="!exportHasAnyEvidence">
+    <p class="mt-3 text-sm text-muted-foreground-2">No evidence was collected for this candidate, so there’s nothing to
+      export.</p>
   </template>
 </section>
-
     <!-- Session context: changes with Session navigation; the result and decision don't -->
 <section id="session-panel" class="bg-card border border-card-line shadow-2xs rounded-xl scroll-mt-20" aria-labelledby="session-heading">
   <!-- Header: which session (title), when (one small line), and Previous / Next -->
@@ -3222,6 +3305,299 @@
 </div>
 
 
+
+
+
+
+
+<div x-data="{ 
+       open: false,
+       toggle() { this.open = !this.open; },
+       init() {
+         this.$watch('open', value => {
+           if (value) {
+             document.body.classList.add('overflow-hidden');
+             this.$nextTick(() => {
+               const autoFocusEl = this.$el.querySelector('[autofocus]');
+               if (autoFocusEl) {
+                 setTimeout(() => {
+                   autoFocusEl.focus();
+                   if (typeof autoFocusEl.setSelectionRange === 'function') {
+                     const len = autoFocusEl.value.length;
+                     autoFocusEl.setSelectionRange(len, len);
+                   }
+                 }, 50);
+               } else if (this.$refs.closeBtn) {
+                 this.$refs.closeBtn.focus();
+               }
+               if (window.lucide) { window.lucide.createIcons(); }
+             });
+           } else {
+             document.body.classList.remove('overflow-hidden');
+           }
+         });
+       }
+     }"
+     @open-modal-cd-export.window="open = true"
+     @close-modal-cd-export.window="open = false"
+     class="contents">
+
+  
+  
+
+  
+  <div x-show="open"
+       x-cloak
+       class="fixed inset-0 z-[10000] overflow-y-auto"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="modal-title-cd-export">
+    
+    
+    <div x-show="open"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         @click="open = false"
+         class="fixed inset-0 bg-neutral-900/50 dark:bg-neutral-900/80 backdrop-blur-sm"></div>
+
+    
+    <div class="flex min-h-screen items-center justify-center p-4 text-center sm:p-0">
+      
+      
+      <div x-show="open"
+           x-transition:enter="transition ease-out duration-300"
+           x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+           x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
+           x-transition:leave="transition ease-in duration-200"
+           x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
+           x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+           @keydown.escape.window="open = false"
+           class="relative overflow-hidden rounded-xl bg-layer text-start shadow-xl sm:my-8 w-full sm:max-w-lg border border-layer-line flex flex-col max-h-[90vh]">
+        
+        
+        <div class="py-2.5 px-4 flex justify-between items-center border-b border-layer-line">
+          <div>
+            <h2 id="modal-title-cd-export" class="font-semibold text-foreground text-sm sm:text-base">
+              Export evidence
+            </h2>
+            
+              <p class="text-xs text-muted-foreground-1 mt-0.5">Choose which evidence categories to include in the ZIP.</p>
+            
+          </div>
+
+          <button x-ref="closeBtn" type="button" @click="open = false" class="size-8 shrink-0 flex justify-center items-center gap-x-2 rounded-full border border-transparent bg-muted text-foreground hover:bg-muted-hover disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden focus:bg-muted-focus" aria-label="Close">
+            <span class="sr-only">Close</span>
+            <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+          
+        </div>
+
+        
+        <div class="overflow-y-auto p-5 flex-1 min-h-0 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-scrollbar-track [&::-webkit-scrollbar-thumb]:bg-scrollbar-thumb text-sm text-muted-foreground-2">
+          
+  <div class="space-y-3 -mb-3">
+    <div class="flex flex-col border border-card-line rounded-lg divide-y divide-card-line overflow-hidden">
+      <div class="flex items-center gap-3 py-2.5 px-4 bg-muted/40 text-xs font-medium text-muted-foreground-1">
+        <label class="flex-1 min-w-0 flex items-center gap-3 cursor-pointer select-none">
+          <input type="checkbox"
+                 :checked="exportAllSelected"
+                 :indeterminate.prop="exportSomeSelected && !exportAllSelected"
+                 @change="toggleAllExportCategories()"
+                 class="shrink-0 size-4 bg-transparent border-line-3 rounded-sm shadow-2xs text-primary focus:ring-0 focus:ring-offset-0 checked:bg-primary-checked checked:border-primary-checked indeterminate:bg-primary-checked indeterminate:border-primary-checked" />
+          <span>Evidence category</span>
+        </label>
+        <span class="w-16 shrink-0 text-end">Files</span>
+        <span class="w-28 shrink-0 text-end">Size</span>
+      </div>
+
+      <template x-for="cat in exportCategories" :key="cat.key">
+        <label class="flex items-center gap-3 py-3 px-4 text-sm"
+               :class="exportCategoryStats[cat.key].available ? 'text-foreground hover:bg-muted/40 cursor-pointer' : 'text-muted-foreground-1 opacity-50 cursor-not-allowed'">
+          <span class="flex-1 min-w-0 flex items-center gap-3">
+            <input type="checkbox"
+                   :checked="exportCategoryStats[cat.key].available && exportSelectedCategories.includes(cat.key)"
+                   :disabled="!exportCategoryStats[cat.key].available"
+                   @change="toggleExportCategory(cat.key)"
+                   class="shrink-0 size-4 bg-transparent border-line-3 rounded-sm shadow-2xs text-primary focus:ring-0 focus:ring-offset-0 checked:bg-primary-checked checked:border-primary-checked disabled:opacity-50 disabled:pointer-events-none" />
+            <span class="truncate" x-text="cat.label"></span>
+          </span>
+          <span class="w-16 shrink-0 text-end text-muted-foreground-1 tabular-nums" x-text="exportCategoryStats[cat.key].files"></span>
+          <span class="w-28 shrink-0 text-end whitespace-nowrap tabular-nums"
+                :class="cat.key === 'face_verification_images' && exportCategoryStats[cat.key].available ? 'font-normal text-muted-foreground-1' : (exportCategoryStats[cat.key].available ? 'font-medium text-foreground' : 'font-normal text-muted-foreground-1')"
+                x-text="cat.key === 'face_verification_images' && exportCategoryStats[cat.key].available ? 'Not tracked' : exportCategoryStats[cat.key].size"></span>
+        </label>
+      </template>
+
+      <div class="flex items-center gap-3 py-2.5 px-4 bg-muted/40 text-sm font-semibold">
+        <span class="flex-1 min-w-0 ps-7 text-foreground">Selected total</span>
+        <span class="w-16 shrink-0 text-end text-foreground tabular-nums" x-text="evidenceTotals.files.toLocaleString()"></span>
+        <span class="w-28 shrink-0 text-end text-foreground whitespace-nowrap tabular-nums">
+          <template x-if="evidenceTotals.mb > 0 || !evidenceTotals.hasFaceVerification">
+            <span>
+              <template x-if="evidenceTotals.hasFaceVerification"><span class="text-xs font-normal">≈ </span></template>
+              <span x-text="evidenceTotals.size"></span>
+            </span>
+          </template>
+          <template x-if="evidenceTotals.mb === 0 && evidenceTotals.hasFaceVerification">
+            <span class="font-normal text-muted-foreground-1">Not tracked</span>
+          </template>
+        </span>
+      </div>
+    </div>
+
+    <!-- Error: no category selected -->
+    <div x-show="!evidenceTotals.files" x-cloak class="bg-red-50 border border-red-200 text-sm text-red-800 rounded-lg p-4 dark:bg-red-500/20 dark:border-red-900 dark:text-red-400" role="alert" tabindex="-1" aria-labelledby="cd-export-empty-error-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-empty-error-label" class="text-sm font-semibold">
+            No category selected
+          </h3>
+          <div class="mt-1 text-sm text-red-800 dark:text-red-300">
+            Select at least one category to export.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error: exceeds 10 GB limit -->
+    <div x-show="evidenceTotals.files && exportOverLimit" x-cloak class="bg-red-50 border border-red-200 text-sm text-red-800 rounded-lg p-4 dark:bg-red-500/20 dark:border-red-900 dark:text-red-400" role="alert" tabindex="-1" aria-labelledby="cd-export-limit-error-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-limit-error-label" class="text-sm font-semibold">
+            Export size exceeds 10 GB
+          </h3>
+          <div class="mt-1 text-sm text-red-800 dark:text-red-300">
+            Deselect a category to stay under the 10 GB limit.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Warning: exact same ZIP already ready -->
+    <div x-show="evidenceTotals.files && !exportOverLimit && exportMatchesReady" x-cloak class="bg-yellow-50 border border-yellow-200 text-sm text-yellow-800 rounded-lg p-4 dark:bg-yellow-500/20 dark:border-yellow-900 dark:text-yellow-500" role="alert" tabindex="-1" aria-labelledby="cd-export-uptodate-warn-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-uptodate-warn-label" class="text-sm font-semibold">
+            Existing ZIP is already up to date
+          </h3>
+          <div class="mt-1 text-sm text-yellow-800 dark:text-yellow-300">
+            Change categories to generate a new export.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Warning: existing ZIP will be replaced -->
+    <div x-show="evidenceTotals.files && !exportOverLimit && exportState === 'ready' && !exportMatchesReady" x-cloak class="bg-yellow-50 border border-yellow-200 text-sm text-yellow-800 rounded-lg p-4 dark:bg-yellow-500/20 dark:border-yellow-900 dark:text-yellow-500" role="alert" tabindex="-1" aria-labelledby="cd-export-replace-warn-label">
+      <div class="flex">
+        <div class="shrink-0">
+          <svg class="shrink-0 size-4 mt-0.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        </div>
+        <div class="ms-4">
+          <h3 id="cd-export-replace-warn-label" class="text-sm font-semibold">
+            Existing ZIP will be replaced
+          </h3>
+          <div class="mt-1 text-sm text-yellow-800 dark:text-yellow-300">
+            The current ZIP will be deleted once the new ZIP is ready.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+        </div>
+
+        
+        
+          <div class="p-4 flex justify-end gap-x-2">
+            
+              
+
+  
+  
+  
+
+  
+  
+
+  
+
+  
+  
+  
+
+  
+    <button type="button" class="inline-flex items-center justify-center gap-x-1.5 font-medium rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden transition-colors py-2 px-3 text-sm bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:bg-layer-focus"   @click="open = false">
+  
+
+    
+    
+
+    Cancel
+
+    
+
+  
+    </button>
+  
+
+
+            
+            
+              
+
+  
+  
+  
+
+  
+  
+
+  
+
+  
+  
+  
+
+  
+    <button type="button" class="inline-flex items-center justify-center gap-x-1.5 font-medium rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden transition-colors py-2 px-3 text-sm bg-primary border border-transparent text-primary-foreground hover:bg-primary-hover focus:bg-primary-focus"   @click="$dispatch('modal-confirmed-cd-export'); open = false" :disabled="!evidenceTotals.files || exportOverLimit || exportMatchesReady">
+  
+
+    
+    
+
+    Export ZIP
+
+    
+
+  
+    </button>
+  
+
+
+            
+          </div>
+        
+
+      </div>
+    </div>
+  </div>
+</div>
+
+
   <!-- Prototype only: switch role and page condition. Not part of the product UI. -->
 <div class="fixed bottom-4 inset-x-0 lg:ps-65 z-[60] flex justify-center px-4 pointer-events-none">
   <div class="pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-2 py-1.5 px-2 rounded-xl bg-layer border border-layer-line shadow-lg">
@@ -3244,6 +3620,69 @@
       </template>
     </div>
   </div>
+</div>
+
+  1–7.
+<div x-data="{ open: false, opened: false }"
+     class="fixed bottom-3 end-3 md:bottom-4 md:end-4 z-[10010]"
+     @click.outside="open = false"
+     @keydown.escape="open = false">
+  <div x-show="open" x-transition.opacity x-cloak
+       class="absolute bottom-full end-0 mb-2 w-64 max-h-[70vh] overflow-y-auto p-1 bg-layer border border-layer-line rounded-xl shadow-lg">
+    <p class="px-2 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground-1">Export prototype states</p>
+
+    <div class="pb-1">
+      <p class="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground-1">Export card</p>
+      <template x-for="s in [
+        ['idle', 'Idle (not exported)'],
+        ['preparing', 'Preparing ZIP'],
+        ['ready_all', 'Ready (all evidence)'],
+        ['ready_custom', 'Ready (custom categories)'],
+        ['ready_stale', 'Ready + new evidence'],
+        ['failed', 'Export failed'],
+        ['expired', 'Export expired'],
+        ['empty', 'No evidence (empty)'],
+      ]" :key="s[0]">
+        <button type="button" @click="setExportProtoState(s[0])"
+                class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start hover:bg-muted-hover"
+                :class="exportProtoState === s[0] ? 'text-primary font-medium' : 'text-foreground'">
+          <span x-text="s[1]"></span>
+          <svg x-show="exportProtoState === s[0]" class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </button>
+      </template>
+    </div>
+
+    <div class="pb-1 border-t border-layer-line mt-1 pt-1">
+      <p class="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground-1">Export modal</p>
+      <button type="button" @click="setExportProtoState('idle'); open = false; $dispatch('open-modal-cd-export')"
+              class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start text-foreground hover:bg-muted-hover">
+        <span>Open modal (new export)</span>
+      </button>
+      <button type="button" @click="setExportProtoState('ready_all'); open = false; $dispatch('open-modal-cd-export')"
+              class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start text-foreground hover:bg-muted-hover">
+        <span>Open modal (already up-to-date)</span>
+      </button>
+      <button type="button" @click="setExportProtoState('ready_custom'); open = false; exportSelectedCategories = [...exportAvailableCategoryKeys]; $dispatch('open-modal-cd-export')"
+              class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start text-foreground hover:bg-muted-hover">
+        <span>Open modal (replace existing)</span>
+      </button>
+      <button type="button" @click="setExportProtoState('none_selected'); open = false; $dispatch('open-modal-cd-export')"
+              class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start text-foreground hover:bg-muted-hover">
+        <span>Open modal (none selected)</span>
+      </button>
+      <button type="button" @click="setExportProtoState('over_limit'); open = false; $dispatch('open-modal-cd-export')"
+              class="w-full flex items-center justify-between gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start text-foreground hover:bg-muted-hover">
+        <span>Open modal (exceeds 10 GB)</span>
+      </button>
+    </div>
+  </div>
+
+  <button type="button" @click="open = !open; opened = true" :aria-expanded="open"
+          class="relative inline-flex items-center gap-x-1.5 py-1.5 px-3 rounded-full bg-gray-900 text-white text-xs font-medium shadow-lg opacity-90 hover:opacity-100 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-gray-900 transition dark:bg-white dark:text-gray-900">
+    <span x-show="!opened" class="absolute -top-0.5 -end-0.5 flex size-2.5"><span class="absolute inline-flex size-full rounded-full bg-amber-400 opacity-75 animate-ping"></span><span class="relative inline-flex size-2.5 rounded-full bg-amber-400"></span></span>
+    <svg class="size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg>
+    Prototype states
+  </button>
 </div>
 
 </div>
@@ -4529,19 +4968,194 @@
           this.openEvidence(d.request.what === 'snapshots' ? 'periodic' : 'recordings');
           this.$nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
         },
-        // ---------- Evidence export: size and export for every Session in this workspace ----------
-        exportState: 'idle', // idle | preparing | ready
-        get evidenceTotals() {
+        // ---------- Evidence export: size and export for selected categories across all Sessions ----------
+        exportState: 'idle', // idle | preparing | ready | failed | expired
+        exportProtoState: 'idle',
+        exportForceEmpty: false,
+        exportForceOverLimit: false,
+        exportReadyKey: '',
+        exportReadySessionCount: 0,
+        exportReadyFileCount: 0,
+        exportReadySize: '',
+        exportReadyHasFaceVerification: false,
+        exportReadyIsCustom: false,
+        exportReadyCategoriesSummary: '',
+        exportCategories: [
+          { key: 'periodic_snapshots', label: 'Periodic snapshots' },
+          { key: 'anomaly_snapshots', label: 'Anomaly snapshots' },
+          { key: 'anomaly_clips', label: 'Anomaly clips' },
+          { key: 'session_recordings', label: 'Session recordings' },
+          { key: 'face_verification_images', label: 'Face verification images' },
+        ],
+        exportSelectedCategories: [
+          'periodic_snapshots',
+          'anomaly_snapshots',
+          'anomaly_clips',
+          'session_recordings',
+          'face_verification_images',
+        ],
+        get exportCategoryStats() {
           const snaps = d.sessions.reduce((t, s) => t + s.coverage.snapshots.got, 0);
+          const anomSnaps = d.events.length;
           const recs = d.sessionMedia.filter(m => m.kind === 'recording');
+          const recsMb = recs.reduce((t, r) => t + r.length / 60000 * 2.5, 0);
           const clips = d.events.reduce((t, e) => t + e.artifacts.length, 0);
-          // Rough sizes: snapshot ~0.3 MB, recording ~2.5 MB a minute, clip ~4 MB
-          const mb = snaps * 0.3 + recs.reduce((t, r) => t + r.length / 60000 * 2.5, 0) + clips * 4;
-          return { files: snaps + recs.length + clips, size: mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB` };
+          const faceImages = d.sessions.filter(s => s.identity).length * 2;
+          const fmt = mb => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`);
+          return {
+            periodic_snapshots: { files: snaps, mb: snaps * 0.3, size: fmt(snaps * 0.3), available: snaps > 0 && snaps * 0.3 > 0 },
+            anomaly_snapshots: { files: anomSnaps, mb: anomSnaps * 0.3, size: fmt(anomSnaps * 0.3), available: anomSnaps > 0 && anomSnaps * 0.3 > 0 },
+            anomaly_clips: { files: clips, mb: clips * 4, size: fmt(clips * 4), available: clips > 0 && clips * 4 > 0 },
+            session_recordings: { files: recs.length, mb: recsMb, size: fmt(recsMb), available: recs.length > 0 && recsMb > 0 },
+            face_verification_images: { files: faceImages, mb: 0, size: faceImages ? `${faceImages} ${faceImages === 1 ? 'file' : 'files'}` : '0.0 MB', available: faceImages > 0 },
+          };
+        },
+        get exportIsCustomSelection() {
+          return this.exportCategories.some(
+            c => this.exportCategoryStats[c.key].available && !this.exportSelectedCategories.includes(c.key)
+          );
+        },
+        get exportSelectionKey() {
+          return [...this.exportSelectedCategories].sort().join(',');
+        },
+        get exportReadyIsStale() {
+          if (this.exportState !== 'ready') return false;
+          const stats = this.exportCategoryStats;
+          const exportedKeys = this.exportReadyKey ? this.exportReadyKey.split(',') : [];
+          const currentFilesForReadyKeys = exportedKeys.reduce(
+            (t, k) => t + (stats[k]?.available ? stats[k].files : 0),
+            0,
+          );
+          return d.sessions.length !== this.exportReadySessionCount || currentFilesForReadyKeys !== this.exportReadyFileCount;
+        },
+        get exportOverLimit() {
+          return this.exportForceOverLimit || this.evidenceTotals.mb > 10240;
+        },
+        get exportMatchesReady() {
+          return this.exportState === 'ready' && this.exportSelectionKey === this.exportReadyKey && !this.exportReadyIsStale;
+        },
+        get exportHasAnyEvidence() {
+          if (this.exportForceEmpty) return false;
+          return Object.values(this.exportCategoryStats).some(s => s.available);
+        },
+        get exportAvailableTotals() {
+          const stats = this.exportCategoryStats;
+          let files = 0, mb = 0, hasFaceVerification = false;
+          for (const cat of this.exportCategories) {
+            const s = stats[cat.key];
+            if (!s || !s.available) continue;
+            files += s.files;
+            mb += s.mb;
+            if (cat.key === 'face_verification_images' && s.files > 0) hasFaceVerification = true;
+          }
+          const size = mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
+          return { files, mb, size, hasFaceVerification };
+        },
+        get exportCardTotals() {
+          if (this.exportState === 'ready') {
+            return {
+              files: this.exportReadyFileCount,
+              mb: this.exportReadySize === '0.0 MB' ? 0 : 1,
+              size: this.exportReadySize,
+              hasFaceVerification: this.exportReadyHasFaceVerification,
+            };
+          }
+          return this.exportAvailableTotals;
+        },
+        get evidenceTotals() {
+          const stats = this.exportCategoryStats;
+          let files = 0, mb = 0, hasFaceVerification = false;
+          for (const key of this.exportSelectedCategories) {
+            const s = stats[key];
+            if (!s || !s.available) continue;
+            files += s.files;
+            mb += s.mb;
+            if (key === 'face_verification_images' && s.files > 0) hasFaceVerification = true;
+          }
+          const size = mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
+          return { files, mb, size, hasFaceVerification };
+        },
+        get exportAvailableCategoryKeys() {
+          return this.exportCategories.filter(c => this.exportCategoryStats[c.key].available).map(c => c.key);
+        },
+        get exportAllSelected() {
+          const keys = this.exportAvailableCategoryKeys;
+          return keys.length > 0 && keys.every(k => this.exportSelectedCategories.includes(k));
+        },
+        get exportSomeSelected() {
+          return this.exportAvailableCategoryKeys.some(k => this.exportSelectedCategories.includes(k));
+        },
+        toggleAllExportCategories() {
+          this.exportSelectedCategories = this.exportAllSelected ? [] : [...this.exportAvailableCategoryKeys];
+        },
+        toggleExportCategory(key) {
+          this.exportSelectedCategories = this.exportSelectedCategories.includes(key)
+            ? this.exportSelectedCategories.filter(x => x !== key)
+            : [...this.exportSelectedCategories, key];
         },
         exportEvidence() {
+          const key = this.exportSelectionKey;
+          const sessionCount = d.sessions.length;
+          const { files, size, hasFaceVerification } = this.evidenceTotals;
+          const isCustom = this.exportIsCustomSelection;
+          const summary = this.exportCategories
+            .filter(c => this.exportCategoryStats[c.key].available && this.exportSelectedCategories.includes(c.key))
+            .map(c => c.label)
+            .join(', ');
+          this.exportForceEmpty = false;
+          this.exportForceOverLimit = false;
+          this.exportReadyIsCustom = isCustom;
           this.exportState = 'preparing';
-          setTimeout(() => { this.exportState = 'ready'; }, 2500);
+          this.exportProtoState = 'preparing';
+          setTimeout(() => {
+            this.exportReadyKey = key;
+            this.exportReadySessionCount = sessionCount;
+            this.exportReadyFileCount = files;
+            this.exportReadySize = size;
+            this.exportReadyHasFaceVerification = hasFaceVerification;
+            this.exportReadyCategoriesSummary = summary;
+            this.exportState = 'ready';
+            this.exportProtoState = isCustom ? 'ready_custom' : 'ready_all';
+          }, 2500);
+        },
+        setExportProtoState(state) {
+          this.exportProtoState = state;
+          this.exportForceEmpty = state === 'empty';
+          this.exportForceOverLimit = state === 'over_limit';
+          const availableKeys = this.exportAvailableCategoryKeys;
+          this.exportSelectedCategories = state === 'none_selected' ? [] : [...availableKeys];
+          if (state === 'idle' || state === 'empty' || state === 'none_selected' || state === 'over_limit') {
+            this.exportState = 'idle';
+            this.exportReadyKey = '';
+            this.exportReadyCategoriesSummary = '';
+            return;
+          }
+          if (state === 'preparing') {
+            this.exportReadyIsCustom = false;
+            this.exportState = 'preparing';
+            return;
+          }
+          if (state === 'failed' || state === 'expired') {
+            this.exportState = state;
+            return;
+          }
+          if (state === 'ready_custom') {
+            this.exportSelectedCategories = availableKeys.slice(0, Math.max(1, availableKeys.length - 1));
+          }
+          const { files, size, hasFaceVerification } = this.evidenceTotals;
+          const isCustom = this.exportIsCustomSelection;
+          const summary = this.exportCategories
+            .filter(c => this.exportCategoryStats[c.key].available && this.exportSelectedCategories.includes(c.key))
+            .map(c => c.label)
+            .join(', ');
+          this.exportReadyKey = this.exportSelectionKey;
+          this.exportReadyIsCustom = isCustom;
+          this.exportReadySessionCount = state === 'ready_stale' ? Math.max(1, d.sessions.length - 1) : d.sessions.length;
+          this.exportReadyFileCount = state === 'ready_stale' ? Math.max(1, files - 2) : files;
+          this.exportReadySize = size;
+          this.exportReadyHasFaceVerification = hasFaceVerification;
+          this.exportReadyCategoriesSummary = summary;
+          this.exportState = 'ready';
         },
 
         get enrolledOn() {
