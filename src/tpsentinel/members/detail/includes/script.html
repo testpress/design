@@ -1,0 +1,161 @@
+<script>
+  // Member details (PR 8). Data shared with the Members list (../includes/data.html).
+  function memberPage() {
+    const blankEdit = () => ({ mounted: false, role: '', direct: [], teams: [], saving: false });
+    return {
+      state: 'data',            // loading | error | gone | data
+      viewer: 'Owner',          // who is looking: Owner or Admin
+      members: structuredClone(MEMBERS),
+      accessById: structuredClone(ACCESS),
+      id: 4,
+      roleDesc: window.ROLE_DESC || {},
+      teams: TEAMS,
+      allWorkspaces: WORKSPACES,
+      edit: blankEdit(),
+      saveFails: false,
+      protoState: 'reviewer',
+      protoGroups: [
+        { name: 'Member', states: [
+          ['reviewer', 'Reviewer with access'],
+          ['reviewer-none', 'Reviewer with no access'],
+          ['reviewer-direct', 'Reviewer, direct access only'],
+          ['admin', 'Admin'],
+          ['developer', 'Developer'],
+          ['owner', 'Owner'],
+          ['you', 'Your own page'],
+          ['last-owner', 'The only Owner'],
+        ] },
+        { name: 'Opened by an Admin', states: [
+          ['admin-views-owner', 'Viewing an Owner (locked)'],
+          ['admin-views-reviewer', 'Viewing a Reviewer'],
+        ] },
+        { name: 'Actions', states: [
+          ['change-role', 'Change role: leaving Reviewer'],
+          ['change-to-reviewer', 'Change role: to Reviewer'],
+          ['edit-direct', 'Edit direct access'],
+          ['edit-teams', 'Edit Teams'],
+          ['remove', 'Remove from organization'],
+          ['save-fail', 'Saving fails'],
+        ] },
+        { name: 'Page', states: [
+          ['loading', 'Loading'],
+          ['error', 'Couldn’t load'],
+          ['gone', 'Removed or not found'],
+        ] },
+      ],
+
+      init() {
+        const p = new URLSearchParams(location.search);
+        const id = Number(p.get('id'));
+        if (id) this.id = id;
+        if (id && !this.members.some(m => m.id === id)) this.state = 'gone';
+        const s = p.get('state');
+        if (s) this.pickState(s);
+      },
+
+      pickState(s) {
+        this.protoState = s;
+        this.members = structuredClone(MEMBERS);
+        this.accessById = structuredClone(ACCESS);
+        this.viewer = s.startsWith('admin-views') ? 'Admin' : 'Owner';
+        this.saveFails = s === 'save-fail';
+        this.state = ['loading', 'error', 'gone'].includes(s) ? s : 'data';
+        ['member-role', 'member-direct', 'member-teams', 'member-remove'].forEach(id => this.$dispatch(`close-modal-${id}`));
+        const ids = { 'reviewer': 4, 'reviewer-none': 7, 'reviewer-direct': 5, 'admin': 3, 'developer': 8, 'owner': 2, 'you': 1, 'last-owner': 1,
+          'admin-views-owner': 2, 'admin-views-reviewer': 4, 'change-role': 4, 'change-to-reviewer': 8, 'edit-direct': 4, 'edit-teams': 4, 'remove': 4, 'save-fail': 4 };
+        this.id = ids[s] || 4;
+        // "You": Arjun (Admin) when an Admin is looking, Karthik (Owner) otherwise
+        this.members.forEach(m => m.you = m.id === (this.viewer === 'Admin' ? 3 : 1));
+        if (s === 'last-owner') this.members.find(m => m.id === 2).role = 'Admin';
+        if (this.state === 'loading') setTimeout(() => { if (this.protoState === 'loading') this.state = 'data'; }, 1500);
+        this.$nextTick(() => setTimeout(() => {
+          if (s === 'change-role') this.openRole('Developer');
+          if (s === 'change-to-reviewer') this.openRole('Reviewer');
+          if (s === 'edit-direct' || s === 'save-fail') this.openDirect();
+          if (s === 'edit-teams') this.openTeams();
+          if (s === 'remove') this.askRemove();
+        }, 50));
+      },
+
+      get m() { return this.members.find(x => x.id === this.id) || null; },
+      get access() { return this.accessById[this.id] || { direct: [], teams: [] }; },
+      get locked() { return !!this.m && this.viewer === 'Admin' && this.m.role === 'Owner'; },
+      get lastOwner() { return !!this.m && this.m.role === 'Owner' && this.members.filter(x => x.role === 'Owner').length === 1; },
+      get joined() { return JOINED[this.id] || ['2 Oct 2026', 'Karthik Raja']; },
+      // Every workspace a Reviewer can see, and why: direct grant and/or each Team
+      get effective() {
+        const a = this.access, out = {};
+        a.direct.forEach(w => (out[w] ||= []).push('Direct'));
+        a.teams.forEach(t => (TEAMS[t] || []).forEach(w => (out[w] ||= []).push(t)));
+        return WORKSPACES.filter(w => out[w]).map(name => ({ name, sources: out[name] }));
+      },
+      initials(n) { return n.split(' ').map(p => p[0]).slice(0, 2).join(''); },
+      retry() { this.state = 'loading'; setTimeout(() => this.state = 'data', 800); },
+
+      // ---------- Modals: re-mount the form on each open so the selects start from the saved values ----------
+      open(id, preset) {
+        this.edit = blankEdit();
+        this.$dispatch(`open-modal-${id}`);
+        this.$nextTick(() => {
+          this.edit.mounted = true;
+          Object.assign(this.edit, preset);
+          this.$nextTick(() => setTimeout(() => {
+            const set = (sel, v) => document.querySelector(sel)?.closest('[x-data]')?.dispatchEvent(new CustomEvent('set-selected-values', { detail: v }));
+            if (id === 'member-role') set('#member-role-select', this.edit.role);
+            if (id === 'member-direct') set('#member-direct-select', this.edit.direct);
+            if (id === 'member-teams') set('#member-teams-select', this.edit.teams);
+          }, 30));
+        });
+      },
+      openRole(role) { this.open('member-role', { role: role || this.m.role }); },
+      openDirect() { this.open('member-direct', { direct: [...this.access.direct] }); },
+      openTeams() { this.open('member-teams', { teams: [...this.access.teams] }); },
+
+      accessLossText() {
+        const d = this.access.direct.length, t = this.access.teams.length, parts = [];
+        if (d) parts.push(`${d} direct workspace${d === 1 ? '' : 's'}`);
+        if (t) parts.push(`${t} Team${t === 1 ? '' : 's'} (${this.access.teams.join(', ')})`);
+        return `They'll lose ${parts.join(' and ')}.`;
+      },
+      // Workspaces taken off direct access that a Team still shows
+      keptByTeams() {
+        const viaTeams = new Set(this.access.teams.flatMap(t => TEAMS[t] || []));
+        return this.access.direct.filter(w => !this.edit.direct.includes(w) && viaTeams.has(w));
+      },
+
+      saveRole() {
+        const from = this.m.role, to = this.edit.role;
+        this.edit.saving = true;
+        setTimeout(() => {
+          this.edit.saving = false;
+          this.m.role = to;
+          if (from === 'Reviewer' && to !== 'Reviewer') this.accessById[this.id] = { direct: [], teams: [] };
+          if (to === 'Reviewer' && !this.accessById[this.id]) this.accessById[this.id] = { direct: [], teams: [] };
+          this.$dispatch('close-modal-member-role');
+          this.toast(`${this.m.name} is now ${to === 'Admin' || to === 'Owner' ? 'an' : 'a'} ${to}`, to === 'Reviewer' ? 'Give them a workspace or add them to a Team so they can start reviewing.' : '');
+        }, 700);
+      },
+      saveDirect() {
+        if (this.saveFails) { this.toast("Couldn't save access", 'Nothing was changed. Try again in a moment.', 'error'); return; }
+        this.accessById[this.id] = { ...this.access, direct: [...this.edit.direct] };
+        this.toast('Workspace access saved', '');
+      },
+      saveTeams() {
+        this.accessById[this.id] = { ...this.access, teams: [...this.edit.teams] };
+        this.toast('Teams saved', '');
+      },
+
+      askRemove() { this.$dispatch('open-modal-member-remove'); },
+      removeMember() {
+        if (this.lastOwner) return;
+        const name = this.m.name;
+        this.toast(`${name} was removed`, 'They no longer have access to Acme Exams.');
+        setTimeout(() => location.href = '/tpsentinel/members/', 1200);
+      },
+
+      toast(title, description, variant = 'success') {
+        this.$dispatch('toast', { title, description, variant, size: 'compact', position: 'bottom-center' });
+      },
+    };
+  }
+</script>

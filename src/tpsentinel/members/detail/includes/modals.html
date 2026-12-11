@@ -1,0 +1,120 @@
+{% from "src/tpsentinel/components/modal.html" import modal %}
+{% from "src/tpsentinel/components/select.html" import select %}
+{% from "src/tpsentinel/components/alert.html" import alert %}
+
+{% set role_desc = {
+  "Owner": "Full access, including other Owners and billing.",
+  "Admin": "Manages members, Teams, workspaces and reviews. Can't manage Owners.",
+  "Reviewer": "Reviews candidates only in the workspaces they're given.",
+  "Developer": "Sets up workspaces and webhooks. Can't see candidate data."
+} %}
+{% set roles_owner = [
+  { value: "Owner", label: "Owner", description: role_desc.Owner },
+  { value: "Admin", label: "Admin", description: role_desc.Admin },
+  { value: "Reviewer", label: "Reviewer", description: role_desc.Reviewer },
+  { value: "Developer", label: "Developer", description: role_desc.Developer }
+] %}
+{% set roles_admin = [
+  { value: "Admin", label: "Admin", description: role_desc.Admin },
+  { value: "Reviewer", label: "Reviewer", description: role_desc.Reviewer },
+  { value: "Developer", label: "Developer", description: role_desc.Developer }
+] %}
+{% set ws_options = [
+  { value: "CA Final · Nov 2026", label: "CA Final · Nov 2026" },
+  { value: "CA Final · May 2027", label: "CA Final · May 2027" },
+  { value: "CA Intermediate · Nov 2026", label: "CA Intermediate · Nov 2026" },
+  { value: "CA Foundation · Dec 2026", label: "CA Foundation · Dec 2026" },
+  { value: "CMA Inter · Dec 2026", label: "CMA Inter · Dec 2026" },
+  { value: "Bank PO Mock Series", label: "Bank PO Mock Series" }
+] %}
+{% set team_options = [
+  { value: "CA Final reviewers", label: "CA Final reviewers", description: "2 workspaces" },
+  { value: "Night shift", label: "Night shift", description: "4 workspaces" },
+  { value: "Banking exams", label: "Banking exams", description: "1 workspace" }
+] %}
+
+<script>window.ROLE_DESC = {{ role_desc | dump | safe }};</script>
+
+<!-- ============ Change role: explains what is lost before saving (PRD) ============ -->
+{% call modal(id="member-role", title="Change role", size="md", confirm_text="", show_cancel=false) %}
+  <template x-if="edit.mounted">
+    <form @submit.prevent="saveRole()" novalidate class="space-y-5">
+      <div @change="if ($event.target.name === 'member_role') edit.role = $event.target.value">
+        <template x-if="viewer === 'Owner'"><div>{{ select(label="Role", name="member_role", id="member-role-select", options=roles_owner, required=true) }}</div></template>
+        <template x-if="viewer === 'Admin'"><div>{{ select(label="Role", name="member_role", id="member-role-select", options=roles_admin, required=true) }}</div></template>
+        <p class="mt-1.5 text-xs text-muted-foreground-1" x-text="roleDesc[edit.role]"></p>
+      </div>
+
+      <!-- Leaving Reviewer clears direct access and Teams -->
+      <div x-show="m && m.role === 'Reviewer' && edit.role !== 'Reviewer' && (access.direct.length || access.teams.length)">
+        {% call alert(variant="warning", title="Their Reviewer access will be cleared") %}
+          <span x-text="accessLossText()"></span> Changing them back to Reviewer later won't bring it back.
+        {% endcall %}
+      </div>
+      <!-- Becoming Reviewer starts with nothing -->
+      <p x-show="m && m.role !== 'Reviewer' && edit.role === 'Reviewer'" class="text-xs text-muted-foreground-1">
+        Reviewers start with no workspaces. Give them access on this page after saving.
+      </p>
+      <!-- Last Owner can't step down -->
+      <div x-show="lastOwner && edit.role !== 'Owner'">
+        {% call alert(variant="danger", title="Can't change the only Owner") %}
+          Make someone else an Owner first, then change this role.
+        {% endcall %}
+      </div>
+
+      <div class="flex justify-end gap-x-2">
+        <button type="button" @click="$dispatch('close-modal-member-role')" class="py-2 px-3 inline-flex items-center text-sm font-medium rounded-lg bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:outline-hidden focus:bg-layer-focus">Cancel</button>
+        <button type="submit" :disabled="edit.role === m?.role || (lastOwner && edit.role !== 'Owner') || edit.saving"
+                class="py-2 px-3 inline-flex items-center gap-x-2 text-sm font-medium rounded-lg bg-primary border border-primary-line text-primary-foreground hover:bg-primary-hover disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden focus:bg-primary-focus">
+          <svg x-show="edit.saving" x-cloak class="animate-spin size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+          <span x-text="edit.saving ? 'Saving…' : 'Change role'"></span>
+        </button>
+      </div>
+    </form>
+  </template>
+{% endcall %}
+
+<!-- ============ Direct workspace access ============ -->
+{% call modal(id="member-direct", title="Direct workspace access", size="md", confirm_text="Save", confirm_attrs='@click.capture="saveDirect()"') %}
+  <template x-if="edit.mounted">
+    <div class="space-y-3" @change="if ($event.target.name === 'member_direct') edit.direct = [...$event.target.selectedOptions].map(o => o.value)">
+      {{ select(label="Workspaces", name="member_direct", id="member-direct-select", placeholder="No direct access", options=ws_options, multiple=true, search=true) }}
+      <!-- Removing a direct grant doesn't remove access a Team still gives (PRD) -->
+      <p x-show="keptByTeams().length" class="text-xs text-muted-foreground-1">
+        <span x-text="keptByTeams().join(', ')"></span> stays visible through their Teams.
+      </p>
+    </div>
+  </template>
+{% endcall %}
+
+<!-- ============ Teams ============ -->
+{% call modal(id="member-teams", title="Teams", size="md", confirm_text="Save", confirm_attrs='@click.capture="saveTeams()"') %}
+  <template x-if="edit.mounted">
+    <div class="space-y-3" @change="if ($event.target.name === 'member_teams') edit.teams = [...$event.target.selectedOptions].map(o => o.value)">
+      {{ select(label="Teams", name="member_teams", id="member-teams-select", placeholder="Not in any Team", options=team_options, multiple=true) }}
+      <p class="text-xs text-muted-foreground-1">They get every workspace their Teams can see.</p>
+    </div>
+  </template>
+{% endcall %}
+
+<!-- ============ Remove from organization: say exactly what happens ============ -->
+{% call modal(id="member-remove", title="Remove from organization?", size="sm", variant="danger", confirm_text="Remove", confirm_attrs=':disabled="lastOwner"') %}
+  <template x-if="m">
+    <div>
+      <template x-if="lastOwner">
+        <p class="text-foreground"><span class="font-medium" x-text="m.name"></span> is the only Owner. Make someone else an Owner first.</p>
+      </template>
+      <template x-if="!lastOwner">
+        <div>
+          <p class="text-foreground"><span class="font-medium" x-text="m.name"></span> loses access to Acme Exams right away.</p>
+          <ul class="mt-2 list-disc ps-5 space-y-1">
+            <li x-show="m.role === 'Reviewer'">Their direct workspaces and Teams are cleared.</li>
+            <li>Reviews they finished keep their name.</li>
+            <li>Their account and other organizations aren't affected.</li>
+            <li>To come back, they need a new invitation.</li>
+          </ul>
+        </div>
+      </template>
+    </div>
+  </template>
+{% endcall %}
