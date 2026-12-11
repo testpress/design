@@ -1,0 +1,279 @@
+---
+design_view: "Invitation"
+permalink: /tpsentinel/invitation/
+tags: tpsentinel
+title: Join Acme Exams
+---
+
+{% extends "src/tpsentinel/layout/auth_base.html" %}
+
+{# PR 9: Invitation acceptance. Same card, fields and buttons as TPSentinel's Login / Sign up pages (Preline),
+   and the "link sent" screen from Forgot password for email verification. #}
+{% set field = "py-2 sm:py-2.5 px-3 block w-full bg-layer border-layer-line rounded-lg sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary-focus focus:ring-primary-focus disabled:opacity-50 disabled:pointer-events-none" %}
+{% set locked_field = "py-2 sm:py-2.5 ps-3 pe-9 block w-full bg-muted border-layer-line rounded-lg sm:text-sm text-muted-foreground-1 cursor-not-allowed" %}
+{% set label = "block mb-2 text-sm font-medium text-foreground" %}
+{% set primary_btn = "py-2.5 px-3 w-full inline-flex justify-center items-center gap-x-2 text-sm font-semibold rounded-lg bg-primary border border-primary-line text-primary-foreground hover:bg-primary-hover disabled:opacity-70 disabled:pointer-events-none focus:outline-hidden focus:bg-primary-focus" %}
+{% set secondary_btn = "py-2.5 px-3 w-full inline-flex justify-center items-center gap-x-2 text-sm font-medium rounded-lg bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden focus:bg-layer-focus" %}
+{% set link = "text-primary decoration-2 hover:underline font-medium focus:outline-hidden focus:underline" %}
+{% set card = "p-5 flex flex-col bg-card border border-card-line shadow-xs rounded-2xl space-y-5" %}
+{% set google %}<svg class="shrink-0 size-4" viewBox="0 0 33 32" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M32.2566 16.36C32.2566 15.04 32.1567 14.08 31.9171 13.08H16.9166V19.02H25.7251C25.5454 20.5 24.5866 22.72 22.4494 24.22L22.4294 24.42L27.1633 28.1L27.4828 28.14C30.5189 25.34 32.2566 21.22 32.2566 16.36Z" fill="#4285F4"/><path d="M16.9166 32C21.231 32 24.8463 30.58 27.4828 28.14L22.4494 24.22C21.1112 25.16 19.3135 25.82 16.9166 25.82C12.6929 25.82 9.07761 23.02 7.81934 19.16L7.62958 19.18L2.6994 23L2.63947 23.18C5.25562 28.4 10.6287 32 16.9166 32Z" fill="#34A853"/><path d="M7.81934 19.16C7.47978 18.16 7.28004 17.1 7.28004 16C7.28004 14.9 7.47978 13.84 7.79937 12.84V12.62L2.80927 8.73999L2.63947 8.81999C1.56087 10.98 0.941711 13.42 0.941711 16C0.941711 18.58 1.56087 21.02 2.63947 23.18L7.81934 19.16Z" fill="#FBBC05"/><path d="M16.9166 6.18C19.9127 6.18 21.9501 7.48 23.0886 8.56L27.6027 4.16C24.8263 1.58 21.231 0 16.9166 0C10.6287 0 5.25562 3.6 2.63947 8.82L7.79935 12.84C9.07762 8.98 12.6929 6.18 16.9166 6.18Z" fill="#EB4335"/></svg>{% endset %}
+{% set lock_icon %}<span class="absolute inset-y-0 end-0 flex items-center pe-3 text-muted-foreground"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>{% endset %}
+{% set spinner %}<svg class="animate-spin size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>{% endset %}
+
+{% block content %}
+<div x-data="invitePage()" class="space-y-5">
+
+  {# ================= Invitation summary: org, invited email, role, validity. No other org data before joining. ================= #}
+  {% set summary %}
+    <div class="text-center">
+      <h1 class="text-xl sm:text-2xl font-semibold text-foreground">Join Acme Exams</h1>
+      <p class="mt-2 text-sm text-muted-foreground-1">
+        <span class="text-foreground font-medium">Karthik Raja</span> invited
+        <span x-show="!['register', 'signin'].includes(view)" class="text-foreground font-medium break-all" x-text="invitedEmail"></span><span x-show="['register', 'signin'].includes(view)">you to join</span>
+        as a <span class="text-foreground font-medium">Reviewer</span>. The link expires on 14 Dec.
+      </p>
+    </div>
+  {% endset %}
+
+  <!-- ===== Signed out, new to TPSentinel: create account (no separate organization is created) ===== -->
+  <div x-show="view === 'register'" x-cloak class="{{ card }}">
+    {{ summary | safe }}
+    <button type="button" @click="google()" class="{{ secondary_btn }}">{{ google | safe }} Continue with Google</button>
+    <div class="flex items-center text-xs text-muted-foreground uppercase before:flex-1 before:border-t before:border-line-2 before:me-6 after:flex-1 after:border-t after:border-line-2 after:ms-6">Or</div>
+    <form @submit.prevent="register()" novalidate class="space-y-5">
+      <div>
+        <label for="inv-email-r" class="{{ label }}">Email</label>
+        <div class="relative"><input id="inv-email-r" type="email" :value="invitedEmail" autocomplete="username" readonly class="{{ locked_field }}">{{ lock_icon | safe }}</div>
+      </div>
+      <div>
+        <label for="inv-name" class="{{ label }}">Full name</label>
+        <input id="inv-name" type="text" x-model="name" autocomplete="name" @input="errors.name = ''" class="{{ field }}" :class="errors.name && 'border-red-500! focus:border-red-500! focus:ring-red-500!'" placeholder="Farah Khan">
+        <p x-show="errors.name" class="mt-1.5 text-xs text-red-500" x-text="errors.name"></p>
+      </div>
+      <div>
+        <label for="inv-pass-r" class="{{ label }}">Password</label>
+        <div class="relative" x-data="passwordToggle">
+          <input id="inv-pass-r" :type="show ? 'text' : 'password'" x-model="password" autocomplete="new-password" @input="errors.password = ''" class="{{ field }}" :class="errors.password && 'border-red-500! focus:border-red-500! focus:ring-red-500!'" placeholder="At least 8 characters">
+          <button type="button" @click="toggle()" class="absolute inset-y-0 end-0 flex items-center z-20 px-3 cursor-pointer text-muted-foreground rounded-e-md hover:text-primary-hover focus:outline-hidden focus:text-primary-focus">
+            <i x-show="!show" class="shrink-0 size-4" data-lucide="eye-off"></i><i x-show="show" x-cloak class="shrink-0 size-4" data-lucide="eye"></i>
+          </button>
+        </div>
+        <p x-show="errors.password" class="mt-1.5 text-xs text-red-500" x-text="errors.password"></p>
+      </div>
+      <div>
+        <label for="inv-pass-c" class="{{ label }}">Confirm password</label>
+        <div class="relative" x-data="passwordToggle">
+          <input id="inv-pass-c" :type="show ? 'text' : 'password'" x-model="confirm" autocomplete="new-password" @input="errors.confirm = ''" class="{{ field }}" :class="errors.confirm && 'border-red-500! focus:border-red-500! focus:ring-red-500!'" placeholder="Type it again">
+          <button type="button" @click="toggle()" class="absolute inset-y-0 end-0 flex items-center z-20 px-3 cursor-pointer text-muted-foreground rounded-e-md hover:text-primary-hover focus:outline-hidden focus:text-primary-focus">
+            <i x-show="!show" class="shrink-0 size-4" data-lucide="eye-off"></i><i x-show="show" x-cloak class="shrink-0 size-4" data-lucide="eye"></i>
+          </button>
+        </div>
+        <p x-show="errors.confirm" class="mt-1.5 text-xs text-red-500" x-text="errors.confirm"></p>
+      </div>
+      <button type="submit" :disabled="busy" class="{{ primary_btn }}"><span x-show="busy">{{ spinner | safe }}</span><span x-text="busy ? 'Creating account…' : 'Create account and join'"></span></button>
+      <p class="text-xs text-center text-muted-foreground-1">By continuing you agree to the <a href="#" class="underline hover:text-foreground">Terms</a> and <a href="#" class="underline hover:text-foreground">Privacy Policy</a>.</p>
+    </form>
+  </div>
+  <p x-show="view === 'register'" x-cloak class="text-sm text-center text-muted-foreground-1">
+    Already use TPSentinel? <button type="button" @click="go('signin')" class="{{ link }}">Sign in to join</button>
+  </p>
+
+  <!-- ===== Signed out, has an account: sign in, then join ===== -->
+  <div x-show="view === 'signin'" x-cloak class="{{ card }}">
+    {{ summary | safe }}
+    <button type="button" @click="google()" class="{{ secondary_btn }}">{{ google | safe }} Sign in with Google</button>
+    <div class="flex items-center text-xs text-muted-foreground uppercase before:flex-1 before:border-t before:border-line-2 before:me-6 after:flex-1 after:border-t after:border-line-2 after:ms-6">Or</div>
+    <form @submit.prevent="signIn()" novalidate class="space-y-5">
+      <div>
+        <label for="inv-email-s" class="{{ label }}">Email</label>
+        <div class="relative"><input id="inv-email-s" type="email" :value="invitedEmail" autocomplete="username" readonly class="{{ locked_field }}">{{ lock_icon | safe }}</div>
+      </div>
+      <div>
+        <div class="flex justify-between items-center mb-2">
+          <label for="inv-pass-s" class="block text-sm font-medium text-foreground">Password</label>
+          <a href="/tpsentinel/authentication/forgot-password/" class="text-xs text-muted-foreground-2 hover:text-foreground decoration-2 hover:underline focus:outline-hidden focus:underline">I forgot my password</a>
+        </div>
+        <div class="relative" x-data="passwordToggle">
+          <input id="inv-pass-s" :type="show ? 'text' : 'password'" x-model="password" autocomplete="current-password" @input="errors.password = ''" class="{{ field }}" :class="errors.password && 'border-red-500! focus:border-red-500! focus:ring-red-500!'" placeholder="********">
+          <button type="button" @click="toggle()" class="absolute inset-y-0 end-0 flex items-center z-20 px-3 cursor-pointer text-muted-foreground rounded-e-md hover:text-primary-hover focus:outline-hidden focus:text-primary-focus">
+            <i x-show="!show" class="shrink-0 size-4" data-lucide="eye-off"></i><i x-show="show" x-cloak class="shrink-0 size-4" data-lucide="eye"></i>
+          </button>
+        </div>
+        <p x-show="errors.password" class="mt-1.5 text-xs text-red-500" x-text="errors.password"></p>
+      </div>
+      <button type="submit" :disabled="busy" class="{{ primary_btn }}"><span x-show="busy">{{ spinner | safe }}</span><span x-text="busy ? 'Signing in…' : 'Sign in and join'"></span></button>
+    </form>
+  </div>
+  <p x-show="view === 'signin'" x-cloak class="text-sm text-center text-muted-foreground-1">
+    New to TPSentinel? <button type="button" @click="go('register')" class="{{ link }}">Create an account</button>
+  </p>
+
+  <!-- ===== Account created: prove the email is theirs (Forgot password "link sent" screen) ===== -->
+  <div x-show="view === 'verify'" x-cloak class="{{ card }}">
+    <div class="text-center">
+      <span class="mb-5 shrink-0 size-14 md:size-16 mx-auto flex justify-center items-center border-2 border-primary text-primary rounded-full"><i class="shrink-0 size-7" data-lucide="mail"></i></span>
+      <h1 class="text-xl sm:text-2xl font-semibold text-foreground">Check your email</h1>
+      <p class="mt-1 text-sm text-muted-foreground-1">We sent a link to <span class="font-semibold text-foreground" x-text="invitedEmail"></span>. Open it to confirm your email and join Acme Exams.</p>
+    </div>
+    <button type="button" @click="resend()" :disabled="cooldown > 0" class="{{ secondary_btn }}">
+      <span x-text="cooldown > 0 ? `Resend email in ${cooldown}s` : 'Resend email'"></span>
+    </button>
+    <p class="text-xs text-center text-muted-foreground-1">Can't find it? Check spam, or look for an email from TPSentinel.</p>
+    <!-- Prototype only: stands in for clicking the link in the email -->
+    <button type="button" @click="verified()" class="py-1.5 px-3 mx-auto text-xs rounded-lg border border-dashed border-line-3 text-muted-foreground-1 hover:text-foreground">Prototype: open the link from the email</button>
+  </div>
+
+  <!-- ===== Signed in as the invited email: accept ===== -->
+  <div x-show="view === 'accept'" x-cloak class="{{ card }}">
+    {{ summary | safe }}
+    <!-- Join failed for a temporary reason: say it here and keep the button -->
+    <div x-show="failedOnce" class="p-3 flex gap-x-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800 dark:bg-red-500/10 dark:border-red-900 dark:text-red-400" role="alert">
+      <i class="shrink-0 size-4 mt-0.5" data-lucide="circle-alert"></i>
+      <span>Couldn't join right now. Nothing was changed. Try again.</span>
+    </div>
+    <button type="button" @click="accept()" :disabled="busy" class="{{ primary_btn }}"><span x-show="busy">{{ spinner | safe }}</span><span x-text="busy ? 'Joining…' : 'Join Acme Exams'"></span></button>
+    <p class="text-sm text-center text-muted-foreground-1">
+      Signed in as <span class="text-foreground" x-text="invitedEmail"></span>.
+      <span x-show="otherOrgs">You'll keep access to Testpress Labs.</span>
+    </p>
+  </div>
+
+  <!-- ===== Signed in as someone else ===== -->
+  <div x-show="view === 'mismatch'" x-cloak class="{{ card }}">
+    {{ summary | safe }}
+    <div class="p-3 flex gap-x-2 rounded-lg bg-yellow-50 border border-yellow-200 text-sm text-yellow-800 dark:bg-yellow-500/10 dark:border-yellow-900 dark:text-yellow-400" role="alert">
+      <i class="shrink-0 size-4 mt-0.5" data-lucide="triangle-alert"></i>
+      <span>You're signed in as <span class="font-semibold" x-text="signedInAs"></span>. This invitation is for <span class="font-semibold" x-text="invitedEmail"></span>, so sign in with that email to join.</span>
+    </div>
+    <button type="button" @click="go('signin')" class="{{ primary_btn }}">Sign out and switch account</button>
+    <a href="/tpsentinel/" class="{{ secondary_btn }}">Stay signed in as <span x-text="signedInAs.split('@')[0]"></span></a>
+  </div>
+
+  <!-- ===== Joined ===== -->
+  <div x-show="view === 'joined'" x-cloak class="{{ card }}">
+    <div class="text-center">
+      <span class="mb-5 shrink-0 size-14 md:size-16 mx-auto flex justify-center items-center border-2 border-primary text-primary rounded-full"><i class="shrink-0 size-8" data-lucide="check"></i></span>
+      <h1 class="text-xl sm:text-2xl font-semibold text-foreground">You've joined Acme Exams</h1>
+      <p class="mt-1 text-sm text-muted-foreground-1">You're a Reviewer. Taking you to your review queue…</p>
+    </div>
+    <a href="/tpsentinel/audit/" class="{{ primary_btn }}">Go to Acme Exams</a>
+  </div>
+
+  <!-- ===== Link can't be used. One card, wording per reason. No organization details beyond its name. ===== -->
+  <div x-show="dead[view]" x-cloak class="{{ card }}">
+    <div class="text-center">
+      <span class="mb-5 shrink-0 size-14 md:size-16 mx-auto flex justify-center items-center bg-surface text-muted-foreground-1 rounded-full">
+        <i x-show="view === 'expired'" class="shrink-0 size-7" data-lucide="clock"></i>
+        <i x-show="view === 'revoked'" class="shrink-0 size-7" data-lucide="ban"></i>
+        <i x-show="view === 'used'" class="shrink-0 size-7" data-lucide="circle-check"></i>
+        <i x-show="view === 'invalid'" class="shrink-0 size-7" data-lucide="link-2-off"></i>
+        <i x-show="view === 'failed'" class="shrink-0 size-7" data-lucide="shield-alert"></i>
+      </span>
+      <h1 class="text-xl sm:text-2xl font-semibold text-foreground" x-text="dead[view]?.title"></h1>
+      <p class="mt-1 text-sm text-muted-foreground-1" x-text="dead[view]?.text"></p>
+    </div>
+    <a :href="dead[view]?.href" class="{{ primary_btn }}" x-text="dead[view]?.action"></a>
+  </div>
+
+  {% include "../../webhooks/includes/prototype.html" %}
+</div>
+{% endblock content %}
+
+{% block extra_scripts %}
+{{ super() }}
+{% include "src/limeread/scripts/password_component.html" %}
+<script>
+  function invitePage() {
+    return {
+      view: 'register',
+      invitedEmail: 'farah@acme-exams.com',
+      signedInAs: 'farah.khan@gmail.com',
+      name: '', password: '', confirm: '',
+      errors: { name: '', password: '', confirm: '' },
+      busy: false, cooldown: 0, failedOnce: false, failNext: false, otherOrgs: false, wrongPassword: false,
+      dead: {
+        expired: { title: 'This invitation has expired', text: 'Invitations work for 72 hours. Ask Karthik Raja at Acme Exams to send you a new one.', action: 'Go to TPSentinel', href: '/tpsentinel/authentication/login/' },
+        revoked: { title: 'This invitation was cancelled', text: 'Acme Exams cancelled it. If you still need access, ask them to invite you again.', action: 'Go to TPSentinel', href: '/tpsentinel/authentication/login/' },
+        used: { title: 'This invitation was already used', text: "You've already joined Acme Exams with it. Sign in to continue.", action: 'Sign in', href: '/tpsentinel/authentication/login/' },
+        invalid: { title: "This link doesn't work", text: "It may be incomplete. Copy the whole link from the email, or ask for a new invitation.", action: 'Go to TPSentinel', href: '/tpsentinel/authentication/login/' },
+        failed: { title: "This invitation can't be used anymore", text: "Something changed after it was sent, so it's no longer valid. Ask Acme Exams to send you a new one.", action: 'Go to TPSentinel', href: '/tpsentinel/authentication/login/' },
+      },
+      protoState: 'register',
+      protoGroups: [
+        { name: 'Signed out', states: [
+          ['register', 'New to TPSentinel: create account'],
+          ['register-errors', 'Create account: missing fields'],
+          ['verify', 'Check your email'],
+          ['signin', 'Has an account: sign in'],
+          ['signin-wrong', 'Sign in: wrong password'],
+        ] },
+        { name: 'Signed in', states: [
+          ['accept', 'Ready to join'],
+          ['accept-other', 'Ready to join (in another org too)'],
+          ['accept-fail', 'Join fails, try again'],
+          ['mismatch', 'Signed in with another email'],
+          ['joined', 'Joined'],
+        ] },
+        { name: 'Link can’t be used', states: [
+          ['expired', 'Expired'],
+          ['revoked', 'Cancelled'],
+          ['used', 'Already used'],
+          ['invalid', 'Broken or unknown link'],
+          ['failed', 'No longer valid (role or sender changed)'],
+        ] },
+      ],
+
+      init() { const s = new URLSearchParams(location.search).get('state'); if (s) this.pickState(s); },
+      pickState(s) {
+        this.protoState = s;
+        this.name = ''; this.password = ''; this.confirm = ''; this.errors = { name: '', password: '', confirm: '' };
+        this.busy = false; this.failedOnce = false;
+        this.otherOrgs = s === 'accept-other';
+        this.failNext = s === 'accept-fail';
+        this.wrongPassword = s === 'signin-wrong';
+        this.view = ({ 'register-errors': 'register', 'signin-wrong': 'signin', 'accept-other': 'accept', 'accept-fail': 'accept' })[s] || s;
+        if (s === 'verify') this.startCooldown();
+        if (s === 'register-errors') this.$nextTick(() => this.register());
+        if (s === 'signin-wrong') this.$nextTick(() => { this.password = 'password1'; this.signIn(); });
+        if (s === 'accept-fail') this.$nextTick(() => this.accept());
+      },
+      go(v) { this.view = v; this.errors = { name: '', password: '', confirm: '' }; this.password = ''; this.confirm = ''; window.scrollTo(0, 0); },
+
+      register() {
+        this.errors.name = this.name.trim() ? '' : 'Enter your name.';
+        this.errors.password = this.password.length >= 8 ? '' : 'Use at least 8 characters.';
+        this.errors.confirm = !this.confirm ? 'Type your password again.' : (this.confirm !== this.password ? "Passwords don't match." : '');
+        if (this.errors.name || this.errors.password || this.errors.confirm) return;
+        this.busy = true;
+        setTimeout(() => { this.busy = false; this.go('verify'); this.startCooldown(); }, 900);
+      },
+      signIn() {
+        if (!this.password) { this.errors.password = 'Enter your password.'; return; }
+        this.busy = true;
+        setTimeout(() => {
+          this.busy = false;
+          if (this.wrongPassword) { this.errors.password = "That password isn't right. Try again or reset it."; this.wrongPassword = false; return; }
+          this.accept();
+        }, 800);
+      },
+      google() { this.busy = true; setTimeout(() => { this.busy = false; this.accept(); }, 700); },
+      startCooldown() {
+        this.cooldown = 30; clearInterval(this._t);
+        this._t = setInterval(() => { if (--this.cooldown <= 0) clearInterval(this._t); }, 1000);
+      },
+      resend() { this.startCooldown(); },
+      verified() { this.accept(); },
+      accept() {
+        this.view = 'accept';
+        this.busy = true;
+        setTimeout(() => {
+          this.busy = false;
+          if (this.failNext) { this.failedOnce = true; this.failNext = false; return; }
+          this.failedOnce = false;
+          this.view = 'joined';
+        }, 900);
+      },
+    };
+  }
+</script>
+{% endblock %}
