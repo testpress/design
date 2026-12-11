@@ -1,0 +1,157 @@
+<script>
+  // Team details (PR 11). Teams come from ../includes/script.html (TEAMS_DATA with people + spaces).
+  // Direct workspace grants, so we can say who keeps access when something is removed.
+  const DIRECT_GRANTS = {
+    'Priya Sharma': ['CA Final · Nov 2026', 'CA Foundation · Dec 2026'],
+    'Rahul Verma': ['CA Intermediate · Nov 2026'],
+    'Isha Kapoor': ['CMA Inter · Dec 2026'],
+  };
+
+  function teamPage() {
+    const blank = () => ({ mounted: false, name: '', description: '', error: '', people: [], spaces: [], saving: false });
+    return {
+      state: 'data',
+      teams: structuredClone(TEAMS_DATA),
+      id: 1,
+      edit: blank(),
+      pending: null,
+      saveFails: false,
+      protoState: 'team',
+      protoGroups: [
+        { name: 'Team', states: [
+          ['team', 'Team with Reviewers and workspaces'],
+          ['new', 'New Team (empty)'],
+          ['no-spaces', 'Reviewers but no workspaces'],
+          ['long', 'Large Team'],
+        ] },
+        { name: 'Actions', states: [
+          ['edit', 'Edit name and description'],
+          ['edit-duplicate', 'Edit: name already used'],
+          ['people', 'Add or remove Reviewers'],
+          ['spaces', 'Add or remove workspaces'],
+          ['remove-person', 'Remove a Reviewer (keeps some access)'],
+          ['remove-space', 'Remove a workspace'],
+          ['delete', 'Delete Team'],
+          ['save-fail', 'Saving fails'],
+        ] },
+        { name: 'Page', states: [
+          ['loading', 'Loading'],
+          ['error', 'Couldn’t load'],
+          ['gone', 'Deleted or not found'],
+        ] },
+      ],
+
+      init() {
+        const p = new URLSearchParams(location.search);
+        const id = Number(p.get('id'));
+        if (id) { this.id = id; if (!this.teams.some(t => t.id === id)) this.state = 'gone'; }
+        // Just created from the Teams list: open it empty, ready to set up
+        if (p.get('created')) {
+          const t = { id: 999, name: p.get('name') || 'New Team', description: p.get('description') || '', reviewers: 0, workspaces: 0, people: [], spaces: [] };
+          this.teams.push(t); this.id = 999; this.state = 'data';
+          this.$nextTick(() => this.toast(`${t.name} created`, 'Add Reviewers and workspaces to give them access.'));
+          return;
+        }
+        const s = p.get('state'); if (s) this.pickState(s);
+      },
+      pickState(s) {
+        this.protoState = s;
+        this.teams = structuredClone(TEAMS_DATA);
+        this.saveFails = s === 'save-fail';
+        ['team-edit', 'team-people', 'team-spaces', 'team-remove', 'team-delete'].forEach(m => this.$dispatch(`close-modal-${m}`));
+        this.state = ['loading', 'error', 'gone'].includes(s) ? s : 'data';
+        this.id = ({ new: 6, 'no-spaces': 7, long: 5 })[s] || 1;
+        if (s === 'loading') setTimeout(() => { if (this.protoState === 'loading') this.state = 'data'; }, 1500);
+        this.$nextTick(() => setTimeout(() => {
+          if (s === 'edit') this.openEdit();
+          if (s === 'edit-duplicate') { this.openEdit(); this.edit.name = 'Night shift'; this.saveEdit(); }
+          if (s === 'people' || s === 'save-fail') this.openPeople();
+          if (s === 'spaces') this.openSpaces();
+          if (s === 'remove-person') this.askRemove('person', 'Priya Sharma');
+          if (s === 'remove-space') this.askRemove('space', 'CA Final · Nov 2026');
+          if (s === 'delete') this.askDelete();
+        }, 50));
+      },
+
+      get team() { return this.teams.find(t => t.id === this.id) || null; },
+      initials(n) { return n.split(' ').map(p => p[0]).slice(0, 2).join(''); },
+      email(n) { return `${n.split(' ')[0].toLowerCase()}@acme-exams.com`; },
+      memberHref(n) { return '/tpsentinel/members/detail/?id=4'; },
+      retry() { this.state = 'loading'; setTimeout(() => this.state = 'data', 800); },
+
+      // ---------- Access maths: what a Reviewer has outside this Team ----------
+      otherAccess(n) {
+        const s = new Set(DIRECT_GRANTS[n] || []);
+        this.teams.filter(t => t.id !== this.id && t.people.includes(n)).forEach(t => t.spaces.forEach(w => s.add(w)));
+        return s;
+      },
+      lostFor(n) { const o = this.otherAccess(n); return this.team.spaces.filter(w => !o.has(w)); },
+      keptFor(n) { const o = this.otherAccess(n); return this.team.spaces.filter(w => o.has(w)); },
+      losersOf(w) { return this.team.people.filter(n => !this.otherAccess(n).has(w)); },
+      keepersOf(w) { return this.team.people.filter(n => this.otherAccess(n).has(w)); },
+      deleteLosses() { return this.team.people.map(name => ({ name, lost: this.lostFor(name) })).filter(l => l.lost.length); },
+      added(k) { return this.edit[k].filter(x => !this.team[k].includes(x)); },
+      removed(k) { return this.team[k].filter(x => !this.edit[k].includes(x)); },
+
+      // ---------- Modals ----------
+      openEdit() {
+        this.edit = { ...blank(), name: this.team.name, description: this.team.description };
+        this.$dispatch('open-modal-team-edit');
+      },
+      openList(kind) {
+        this.edit = { ...blank(), [kind]: [...this.team[kind]] };
+        this.$dispatch(`open-modal-team-${kind}`);
+        this.$nextTick(() => {
+          this.edit.mounted = true;
+          this.$nextTick(() => setTimeout(() => document.querySelector(`#team-${kind}-select`)?.closest('[x-data]')
+            ?.dispatchEvent(new CustomEvent('set-selected-values', { detail: this.edit[kind] })), 30));
+        });
+      },
+      openPeople() { this.openList('people'); },
+      openSpaces() { this.openList('spaces'); },
+
+      saveEdit() {
+        const name = this.edit.name.trim();
+        if (!name) { this.edit.error = 'Give the Team a name.'; return; }
+        if (this.teams.some(t => t.id !== this.id && t.name.toLowerCase() === name.toLowerCase())) { this.edit.error = 'A Team with this name already exists.'; return; }
+        this.edit.saving = true;
+        setTimeout(() => {
+          Object.assign(this.team, { name, description: this.edit.description.trim() });
+          this.edit.saving = false;
+          this.$dispatch('close-modal-team-edit');
+          this.toast('Team saved');
+        }, 600);
+      },
+      saveList(kind, label) {
+        this.edit.saving = true;
+        setTimeout(() => {
+          this.edit.saving = false;
+          if (this.saveFails) { this.toast(`Couldn't save ${label}`, 'Nothing was changed. Try again in a moment.', 'error'); return; }
+          const a = this.added(kind).length, r = this.removed(kind).length;
+          this.team[kind] = [...this.edit[kind]];
+          this.$dispatch(`close-modal-team-${kind}`);
+          this.toast(`${label[0].toUpperCase() + label.slice(1)} updated`, [a && `${a} added`, r && `${r} removed`].filter(Boolean).join(', '));
+        }, 700);
+      },
+      savePeople() { this.saveList('people', 'Reviewers'); },
+      saveSpaces() { this.saveList('spaces', 'workspaces'); },
+
+      askRemove(kind, value) { this.pending = { kind, value }; this.$dispatch('open-modal-team-remove'); },
+      confirmRemove() {
+        const { kind, value } = this.pending, k = kind === 'person' ? 'people' : 'spaces';
+        this.team[k] = this.team[k].filter(x => x !== value);
+        this.toast(`${value} removed from ${this.team.name}`);
+        this.pending = null;
+      },
+      askDelete() { this.$dispatch('open-modal-team-delete'); },
+      deleteTeam() {
+        this.toast(`${this.team.name} deleted`);
+        setTimeout(() => location.href = '/tpsentinel/teams/', 1200);
+      },
+
+      toast(title, description = '', variant = 'success') {
+        this.$dispatch('toast', { title, description, variant, size: 'compact', position: 'bottom-center' });
+      },
+    };
+  }
+</script>

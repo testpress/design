@@ -1,0 +1,114 @@
+{% from "src/tpsentinel/components/modal.html" import modal %}
+{% from "src/tpsentinel/components/input.html" import input %}
+{% from "src/tpsentinel/components/textarea.html" import textarea %}
+{% from "src/tpsentinel/components/select.html" import select %}
+{% from "src/tpsentinel/components/alert.html" import alert %}
+
+{% set reviewer_names = ['Priya Sharma', 'Rahul Verma', 'Divya Krishnan', 'Sanjay Iyer', 'Lakshmi Narayanan', 'Farhan Ali', 'Gayathri Menon', 'Harish Kumar', 'Isha Kapoor', 'Joseph Mathew', 'Kavya Reddy'] %}
+{% set reviewer_options = [] %}
+{% for n in reviewer_names %}{% set _ = reviewer_options.push({ value: n, label: n, description: (n.split(' ')[0] | lower) ~ '@acme-exams.com' }) %}{% endfor %}
+{% set ws_options = [
+  { value: "CA Final · Nov 2026", label: "CA Final · Nov 2026" },
+  { value: "CA Final · May 2027", label: "CA Final · May 2027" },
+  { value: "CA Intermediate · Nov 2026", label: "CA Intermediate · Nov 2026" },
+  { value: "CA Foundation · Dec 2026", label: "CA Foundation · Dec 2026" },
+  { value: "CMA Inter · Dec 2026", label: "CMA Inter · Dec 2026" },
+  { value: "Bank PO Mock Series", label: "Bank PO Mock Series" }
+] %}
+{% set cancel_btn = "py-2 px-3 inline-flex items-center text-sm font-medium rounded-lg bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:outline-hidden focus:bg-layer-focus" %}
+{% set save_btn = "py-2 px-3 inline-flex items-center gap-x-2 text-sm font-medium rounded-lg bg-primary border border-primary-line text-primary-foreground hover:bg-primary-hover disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden focus:bg-primary-focus" %}
+{% set spin = '<svg x-show="edit.saving" x-cloak class="animate-spin size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>' %}
+
+<!-- ============ Edit Team (PRD: name required, description optional; prefilled) ============ -->
+{% call modal(id="team-edit", title="Edit Team", size="md", confirm_text="", show_cancel=false) %}
+  <form @submit.prevent="saveEdit()" novalidate class="space-y-5">
+    {{ input(name="team_name", id="team-edit-name", label="Name", required=true, x_model="edit.name", x_error="edit.error", extra_attrs='maxlength="60" @input="edit.error = \'\'"') }}
+    {{ textarea(name="team_description", id="team-edit-description", label="Description", placeholder="What this Team reviews, or when they work", rows=3, x_model="edit.description") }}
+    <div class="flex justify-end gap-x-2">
+      <button type="button" @click="$dispatch('close-modal-team-edit')" class="{{ cancel_btn }}">Cancel</button>
+      <button type="submit" :disabled="edit.saving" class="{{ save_btn }}">{{ spin | safe }}<span x-text="edit.saving ? 'Saving…' : 'Save'"></span></button>
+    </div>
+  </form>
+{% endcall %}
+
+<!-- ============ Reviewers: current ones preselected; adding and removing both show what changes ============ -->
+{% call modal(id="team-people", title="Reviewers", size="md", confirm_text="", show_cancel=false) %}
+  <template x-if="edit.mounted">
+    <form @submit.prevent="savePeople()" novalidate class="space-y-4"
+          @change="if ($event.target.name === 'team_people') edit.people = [...$event.target.selectedOptions].map(o => o.value)">
+      {{ select(label="Reviewers", name="team_people", id="team-people-select", placeholder="Choose Reviewers", options=reviewer_options, multiple=true, search=true, help_text="Only Reviewers can be in a Team. To add someone else, change their role to Reviewer first.") }}
+      <p x-show="added('people').length" class="text-xs text-muted-foreground-1">
+        <span x-text="added('people').join(', ')"></span> will get <span x-text="team.spaces.length ? team.spaces.length + (team.spaces.length === 1 ? ' workspace' : ' workspaces') : 'no workspaces yet'"></span> from this Team.
+      </p>
+      <div x-show="removed('people').some(n => lostFor(n).length)">
+        {% call alert(variant="warning", title="Some Reviewers will lose access") %}
+          <ul class="list-disc ps-4 space-y-1"><template x-for="n in removed('people').filter(n => lostFor(n).length)" :key="n"><li><span class="font-medium" x-text="n"></span>: <span x-text="lostFor(n).join(', ')"></span></li></template></ul>
+        {% endcall %}
+      </div>
+      <div class="flex justify-end gap-x-2">
+        <button type="button" @click="$dispatch('close-modal-team-people')" class="{{ cancel_btn }}">Cancel</button>
+        <button type="submit" :disabled="edit.saving || (!added('people').length && !removed('people').length)" class="{{ save_btn }}">{{ spin | safe }}<span x-text="edit.saving ? 'Saving…' : 'Save'"></span></button>
+      </div>
+    </form>
+  </template>
+{% endcall %}
+
+<!-- ============ Workspaces ============ -->
+{% call modal(id="team-spaces", title="Workspaces", size="md", confirm_text="", show_cancel=false) %}
+  <template x-if="edit.mounted">
+    <form @submit.prevent="saveSpaces()" novalidate class="space-y-4"
+          @change="if ($event.target.name === 'team_spaces') edit.spaces = [...$event.target.selectedOptions].map(o => o.value)">
+      {{ select(label="Workspaces", name="team_spaces", id="team-spaces-select", placeholder="Choose workspaces", options=ws_options, multiple=true, search=true) }}
+      <p x-show="added('spaces').length && team.people.length" class="text-xs text-muted-foreground-1">
+        All <span x-text="team.people.length"></span> Reviewers in this Team will see <span x-text="added('spaces').join(', ')"></span>.
+      </p>
+      <div x-show="removed('spaces').some(w => losersOf(w).length)">
+        {% call alert(variant="warning", title="Some Reviewers will lose access") %}
+          <ul class="list-disc ps-4 space-y-1"><template x-for="w in removed('spaces').filter(w => losersOf(w).length)" :key="w"><li><span class="font-medium" x-text="w"></span>: <span x-text="losersOf(w).join(', ')"></span></li></template></ul>
+          <p class="mt-1.5">Anyone with this access directly or through another Team keeps it.</p>
+        {% endcall %}
+      </div>
+      <div class="flex justify-end gap-x-2">
+        <button type="button" @click="$dispatch('close-modal-team-spaces')" class="{{ cancel_btn }}">Cancel</button>
+        <button type="submit" :disabled="edit.saving || (!added('spaces').length && !removed('spaces').length)" class="{{ save_btn }}">{{ spin | safe }}<span x-text="edit.saving ? 'Saving…' : 'Save'"></span></button>
+      </div>
+    </form>
+  </template>
+{% endcall %}
+
+<!-- ============ Remove one Reviewer or workspace (× on a row): say exactly who loses what, and what stays ============ -->
+{% call modal(id="team-remove", title="Remove from Team?", size="sm", variant="danger", confirm_text="Remove") %}
+  <template x-if="pending && pending.kind === 'person'">
+    <div class="space-y-2">
+      <p class="text-foreground"><span class="font-medium" x-text="pending.value"></span> leaves <span class="font-medium" x-text="team.name"></span>.</p>
+      <p x-show="lostFor(pending.value).length">They'll lose <span class="font-medium text-foreground" x-text="lostFor(pending.value).join(', ')"></span>.</p>
+      <p x-show="keptFor(pending.value).length">They keep <span x-text="keptFor(pending.value).join(', ')"></span> because they have it directly or through another Team.</p>
+      <p x-show="!team.spaces.length">This Team has no workspaces, so their access doesn't change.</p>
+    </div>
+  </template>
+  <template x-if="pending && pending.kind === 'space'">
+    <div class="space-y-2">
+      <p class="text-foreground"><span class="font-medium" x-text="pending.value"></span> is removed from <span class="font-medium" x-text="team.name"></span>.</p>
+      <p x-show="losersOf(pending.value).length"><span class="font-medium text-foreground" x-text="losersOf(pending.value).join(', ')"></span> will lose access to it.</p>
+      <p x-show="keepersOf(pending.value).length"><span x-text="keepersOf(pending.value).join(', ')"></span> <span x-text="keepersOf(pending.value).length === 1 ? 'keeps' : 'keep'"></span> it directly or through another Team.</p>
+      <p x-show="!team.people.length">This Team has no Reviewers, so nobody loses access.</p>
+    </div>
+  </template>
+{% endcall %}
+
+<!-- ============ Delete Team (PRD: confirm and explain access consequences) ============ -->
+{% call modal(id="team-delete", title="Delete this Team?", size="sm", variant="danger", confirm_text="Delete Team") %}
+  <template x-if="team">
+    <div class="space-y-2">
+      <p class="text-foreground"><span class="font-medium" x-text="team.name"></span> is deleted. Its Reviewers stay in the organization.</p>
+      <template x-if="deleteLosses().length">
+        <div>
+          <p>These Reviewers lose access they only had through this Team:</p>
+          <ul class="mt-1.5 list-disc ps-5 space-y-1"><template x-for="l in deleteLosses()" :key="l.name"><li><span class="font-medium text-foreground" x-text="l.name"></span>: <span x-text="l.lost.join(', ')"></span></li></template></ul>
+        </div>
+      </template>
+      <p x-show="!deleteLosses().length">Nobody loses access: the Team has no Reviewers or workspaces, or they have them another way.</p>
+      <p x-show="deleteLosses().length">Access they have directly or through other Teams stays.</p>
+    </div>
+  </template>
+{% endcall %}
