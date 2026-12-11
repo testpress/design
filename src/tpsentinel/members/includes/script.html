@@ -44,6 +44,9 @@
       members: structuredClone(MEMBERS),
       invites: INVITATIONS.map(i => ({ ...i, sending: false })),
       pending: null,
+      roleDesc: window.ROLE_DESC || {},
+      inviteFails: false,
+      invite: { mounted: false, email: '', role: '', workspaces: [], teams: [], errors: { email: '', role: '' }, dupe: '', sending: false },
       pages: { members: 1, invitations: 1 },
       protoState: 'owner',
       protoGroups: [
@@ -53,6 +56,15 @@
           ['no-results', 'No search results'],
           ['loading', 'Loading'],
           ['error', 'Couldn’t load'],
+        ] },
+        { name: 'Invite member', states: [
+          ['invite', 'Open (empty)'],
+          ['invite-reviewer', 'Reviewer with workspaces'],
+          ['invite-errors', 'Missing fields'],
+          ['invite-member', 'Already a member'],
+          ['invite-pending', 'Already invited'],
+          ['invite-fail', 'Email doesn’t go out'],
+          ['invite-admin', 'Opened by an Admin (no Owner)'],
         ] },
         { name: 'Invitations tab', states: [
           ['inv', 'All statuses (Owner)'],
@@ -87,6 +99,8 @@
         if (s.endsWith('error')) this.state = 'error';
         if (s === 'inv-empty') this.invites = [];
         if (s === 'inv-resend-fail') this.resendFails = true;
+        this.inviteFails = s === 'invite-fail';
+        if (s.startsWith('invite')) this.$nextTick(() => this.openInvite(s));
         if (s === 'no-results') this.$nextTick(() => setTimeout(() => this.q = 'zara'));
         const url = new URL(location); url.searchParams.set('state', s); history.replaceState(null, '', url);
       },
@@ -164,6 +178,63 @@
           this.toast(`Invitation resent to ${i.email}`, 'The old link no longer works. The new one is valid for 72 hours.');
         }, 800);
       },
+      // ---------- Invite member (PR 7) ----------
+      openInvite(s = '') {
+        this.invite = { mounted: false, email: '', role: '', workspaces: [], teams: [], errors: { email: '', role: '' }, dupe: '', sending: false };
+        this.$dispatch('open-modal-invite');
+        this.$nextTick(() => {
+          this.invite.mounted = true;
+          // Prototype presets
+          this.$nextTick(() => setTimeout(() => {
+            const setRole = r => { this.invite.role = r; document.querySelector('#invite-role')?.closest('[x-data]')?.dispatchEvent(new CustomEvent('set-selected-values', { detail: r })); };
+            if (s === 'invite-reviewer') {
+              this.invite.email = 'farah@acme-exams.com'; setRole('Reviewer');
+              setTimeout(() => {
+                const ws = ['CA Final · Nov 2026', 'CA Final · May 2027'], tm = ['Night shift'];
+                this.invite.workspaces = ws; this.invite.teams = tm;
+                document.querySelector('#invite-workspaces')?.closest('[x-data]')?.dispatchEvent(new CustomEvent('set-selected-values', { detail: ws }));
+                document.querySelector('#invite-teams')?.closest('[x-data]')?.dispatchEvent(new CustomEvent('set-selected-values', { detail: tm }));
+              }, 50);
+            }
+            if (s === 'invite-errors') { this.invite.email = 'farah@'; this.sendInvite(); }
+            if (s === 'invite-member') { this.invite.email = 'priya@acme-exams.com'; setRole('Reviewer'); this.sendInvite(); }
+            if (s === 'invite-pending') { this.invite.email = 'ananya@acme-exams.com'; setRole('Reviewer'); this.sendInvite(); }
+            if (s === 'invite-fail') { this.invite.email = 'farah@acme-exam.com'; setRole('Developer'); }
+          }, 50));
+        });
+      },
+      sendInvite() {
+        const v = this.invite, email = v.email.trim().toLowerCase();
+        v.errors = { email: '', role: '' }; v.dupe = '';
+        if (!email) v.errors.email = 'Enter an email address.';
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) v.errors.email = 'Enter a valid email address, like name@company.com.';
+        else if (this.members.some(m => m.email === email)) v.errors.email = 'This person is already a member.';
+        else if (this.invites.some(i => i.email === email && ['Pending', 'Not delivered'].includes(i.status))) { v.errors.email = 'This email already has a pending invitation.'; v.dupe = 'pending'; }
+        if (!v.role) v.errors.role = 'Choose a role.';
+        if (v.errors.email || v.errors.role) return;
+
+        v.sending = true;
+        setTimeout(() => {
+          v.sending = false;
+          const by = this.members.find(m => m.you)?.name || 'You';
+          const row = { id: Date.now(), email, role: v.role, by, sending: false,
+            status: this.inviteFails ? 'Not delivered' : 'Pending',
+            when: this.inviteFails ? 'Email bounced, check the address' : 'Expires in 3 days',
+            exact: this.inviteFails ? 'Bounced just now' : 'Expires 14 Dec 2026' };
+          this.invites.unshift(row);
+          this.$dispatch('close-modal-invite');
+          this.tab = 'invitations';
+          if (this.inviteFails) this.toast(`Couldn't email ${email}`, 'The invitation was created but the email bounced. Check the address, then resend it.', 'error');
+          else this.toast(`Invitation sent to ${email}`, 'The link works for 72 hours.');
+        }, 900);
+      },
+      resendFromInvite() {
+        const i = this.invites.find(x => x.email === this.invite.email.trim().toLowerCase());
+        this.$dispatch('close-modal-invite');
+        this.tab = 'invitations';
+        if (i) this.$nextTick(() => this.resend(i));
+      },
+
       askRevoke(i) { this.pending = i; this.$dispatch('open-modal-inv-revoke'); },
       revoke() {
         const i = this.pending; if (!i) return;

@@ -1,0 +1,100 @@
+{% from "src/tpsentinel/components/modal.html" import modal %}
+{% from "src/tpsentinel/components/input.html" import input %}
+{% from "src/tpsentinel/components/select.html" import select %}
+{% from "src/tpsentinel/components/button.html" import button %}
+
+{# PR 7: Invite member. Modal, like the Invite modal on Preline's Account Members page: two required fields,
+   plus Workspaces and Teams that only appear for Reviewers. Footer is ours (inside the body) so a failed check keeps it open. #}
+
+{% set role_desc = {
+  "Owner": "Full access, including other Owners and billing.",
+  "Admin": "Manages members, Teams, workspaces and reviews. Can't manage Owners.",
+  "Reviewer": "Reviews candidates only in the workspaces they're given.",
+  "Developer": "Sets up workspaces and webhooks. Can't see candidate data."
+} %}
+{% set roles_owner = [
+  { value: "Owner", label: "Owner", description: role_desc.Owner },
+  { value: "Admin", label: "Admin", description: role_desc.Admin },
+  { value: "Reviewer", label: "Reviewer", description: role_desc.Reviewer },
+  { value: "Developer", label: "Developer", description: role_desc.Developer }
+] %}
+{% set roles_admin = [
+  { value: "Admin", label: "Admin", description: role_desc.Admin },
+  { value: "Reviewer", label: "Reviewer", description: role_desc.Reviewer },
+  { value: "Developer", label: "Developer", description: role_desc.Developer }
+] %}
+{% set workspaces = [
+  { value: "CA Final · Nov 2026", label: "CA Final · Nov 2026" },
+  { value: "CA Final · May 2027", label: "CA Final · May 2027" },
+  { value: "CA Intermediate · Nov 2026", label: "CA Intermediate · Nov 2026" },
+  { value: "CA Foundation · Dec 2026", label: "CA Foundation · Dec 2026" },
+  { value: "CMA Inter · Dec 2026", label: "CMA Inter · Dec 2026" },
+  { value: "Bank PO Mock Series", label: "Bank PO Mock Series" }
+] %}
+{% set teams = [
+  { value: "CA Final reviewers", label: "CA Final reviewers", description: "2 workspaces · 5 reviewers" },
+  { value: "Night shift", label: "Night shift", description: "4 workspaces · 3 reviewers" },
+  { value: "Banking exams", label: "Banking exams", description: "1 workspace · 2 reviewers" }
+] %}
+
+{% call modal(id="invite", title="Invite member", size="md", confirm_text="", show_cancel=false) %}
+  <!-- Re-mounted on every open so the selects start empty -->
+  <template x-if="invite.mounted">
+  <form @submit.prevent="sendInvite()" novalidate class="space-y-5">
+
+    <!-- Email -->
+    <div>
+      {{ input(name="invite_email", id="invite-email", label="Email", type="text", placeholder="name@company.com", required=true, x_model="invite.email", x_error="invite.errors.email", extra_attrs='autofocus inputmode="email" autocomplete="email" @input="invite.errors.email = \'\'; invite.dupe = \'\'"') }}
+      <!-- Already invited: offer the fix right here instead of a dead end -->
+      <p x-show="invite.dupe === 'pending'" x-cloak class="mt-1.5 text-xs text-muted-foreground-1">
+        <button type="button" @click="resendFromInvite()" class="font-medium text-primary hover:underline focus:outline-hidden focus-visible:underline">Resend that invitation</button> instead.
+      </p>
+    </div>
+
+    <!-- Role, with a short description of what the chosen one can do (PRD) -->
+    <div @change="if ($event.target.tagName === 'SELECT' && $event.target.name === 'invite_role') { invite.role = $event.target.value; invite.errors.role = '' }">
+      <template x-if="viewer === 'Owner'">
+        <div>{{ select(label="Role", name="invite_role", id="invite-role", placeholder="Choose a role", options=roles_owner, required=true) }}</div>
+      </template>
+      <template x-if="viewer === 'Admin'">
+        <div>{{ select(label="Role", name="invite_role", id="invite-role", placeholder="Choose a role", options=roles_admin, required=true) }}</div>
+      </template>
+      <p x-show="invite.errors.role" x-cloak class="mt-1.5 text-xs text-red-500" x-text="invite.errors.role"></p>
+      <p x-show="invite.role && !invite.errors.role" x-cloak class="mt-1.5 text-xs text-muted-foreground-1" x-text="roleDesc[invite.role]"></p>
+    </div>
+
+    <!-- Reviewer only: what they can see. Both optional. -->
+    <template x-if="invite.role === 'Reviewer'">
+      <div class="space-y-5"
+           @change="if ($event.target.tagName === 'SELECT') { const v = [...$event.target.selectedOptions].map(o => o.value); if ($event.target.name === 'invite_workspaces') invite.workspaces = v; if ($event.target.name === 'invite_teams') invite.teams = v; }">
+        <div>
+          {{ select(label="Workspaces", name="invite_workspaces", id="invite-workspaces", placeholder="Optional", options=workspaces, multiple=true, search=true) }}
+        </div>
+        <div>
+          {{ select(label="Teams", name="invite_teams", id="invite-teams", placeholder="Optional", options=teams, multiple=true) }}
+          <p class="mt-1.5 text-xs text-muted-foreground-1">They also get every workspace their Teams can see.</p>
+        </div>
+        <!-- No access yet is allowed, but say what it means -->
+        <p x-show="!invite.workspaces.length && !invite.teams.length" class="text-xs text-muted-foreground-1">
+          With no workspace or Team, they can sign in but won't see any candidates until you give them access.
+        </p>
+      </div>
+    </template>
+
+    <!-- Footer: validity on the left, actions on the right -->
+    <div class="pt-1 flex flex-wrap items-center justify-between gap-3">
+      <p class="text-xs text-muted-foreground-1">The invitation link works for 72 hours.</p>
+      <div class="flex items-center gap-x-2">
+        {{ button(text="Cancel", variant="secondary", extra_attrs='@click="$dispatch(\'close-modal-invite\')"') }}
+        <button type="submit" :disabled="invite.sending"
+                class="py-2 px-3 inline-flex items-center gap-x-2 text-sm font-medium rounded-lg bg-primary border border-primary-line text-primary-foreground hover:bg-primary-hover disabled:opacity-60 disabled:pointer-events-none focus:outline-hidden focus:bg-primary-focus">
+          <svg x-show="invite.sending" x-cloak class="animate-spin size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+          <span x-text="invite.sending ? 'Sending…' : 'Send invitation'"></span>
+        </button>
+      </div>
+    </div>
+  </form>
+  </template>
+{% endcall %}
+
+<script>window.ROLE_DESC = {{ role_desc | dump | safe }};</script>
