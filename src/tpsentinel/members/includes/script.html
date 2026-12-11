@@ -1,0 +1,179 @@
+<script>
+  // Prototype data. Today is 11 Dec 2026; invitations last 72 hours.
+  const MEMBERS = [
+    { id: 1, name: 'Karthik Raja',    email: 'karthik@acme-exams.com', role: 'Owner', you: true },
+    { id: 2, name: 'Meera Nair',      email: 'meera@acme-exams.com',   role: 'Owner' },
+    { id: 3, name: 'Arjun Mehta',     email: 'arjun@acme-exams.com',   role: 'Admin' },
+    { id: 4, name: 'Priya Sharma',    email: 'priya@acme-exams.com',   role: 'Reviewer' },
+    { id: 5, name: 'Rahul Verma',     email: 'rahul@acme-exams.com',   role: 'Reviewer' },
+    { id: 6, name: 'Divya Krishnan',  email: 'divya@acme-exams.com',   role: 'Reviewer' },
+    { id: 7, name: 'Sanjay Iyer',     email: 'sanjay@acme-exams.com',  role: 'Reviewer' },
+    { id: 8, name: 'Nikhil Rao',      email: 'nikhil@acme-exams.com',  role: 'Developer' },
+    ...['Lakshmi Narayanan', 'Farhan Ali', 'Gayathri Menon', 'Harish Kumar', 'Isha Kapoor', 'Joseph Mathew',
+        'Kiran Shetty', 'Lavanya Reddy', 'Manoj Pillai', 'Nandini Bose', 'Omkar Patil', 'Pooja Desai',
+        'Ravi Shankar', 'Shruti Joshi', 'Tarun Gupta'].map((name, n) => ({
+      id: 9 + n, name, email: name.split(' ')[0].toLowerCase() + '@acme-exams.com',
+      role: n % 5 === 4 ? 'Developer' : 'Reviewer' })),
+  ];
+
+  const INVITATIONS = [
+    { id: 101, email: 'ananya@acme-exams.com',   role: 'Reviewer',  status: 'Pending',       when: 'Expires in 2 days',   exact: 'Expires 13 Dec 2026, 4:20 PM', by: 'Arjun Mehta' },
+    { id: 102, email: 'vikram@acme-exams.com',   role: 'Owner',     status: 'Pending',       when: 'Expires in 20 hours', exact: 'Expires 12 Dec 2026, 10:05 AM', by: 'Meera Nair' },
+    { id: 103, email: 'kavya@acmexams.com',      role: 'Reviewer',  status: 'Not delivered', when: 'Email bounced, check the address', exact: 'Bounced 11 Dec 2026, 9:12 AM', by: 'Karthik Raja' },
+    { id: 104, email: 'rohan@acme-exams.com',    role: 'Developer', status: 'Expired',       when: 'Expired 8 Dec',       exact: 'Expired 8 Dec 2026, 6:40 PM', by: 'Karthik Raja' },
+    { id: 105, email: 'sneha@acme-exams.com',    role: 'Admin',     status: 'Accepted',      when: 'Joined 6 Dec',        exact: 'Accepted 6 Dec 2026, 11:30 AM', by: 'Karthik Raja' },
+    { id: 106, email: 'old.reviewer@gmail.com',  role: 'Reviewer',  status: 'Revoked',       when: 'Revoked 2 Dec',       exact: 'Revoked 2 Dec 2026 by Arjun Mehta', by: 'Arjun Mehta' },
+    { id: 107, email: 'deepak@acme-exams.com',   role: 'Reviewer',  status: 'Pending',       when: 'Expires in 3 days',   exact: 'Expires 14 Dec 2026, 9:00 AM', by: 'Karthik Raja' },
+    { id: 108, email: 'meghna@acme-exams.com',   role: 'Reviewer',  status: 'Accepted',      when: 'Joined 5 Dec',        exact: 'Accepted 5 Dec 2026, 3:15 PM', by: 'Arjun Mehta' },
+    { id: 109, email: 'suresh@acme-exams.com',   role: 'Developer', status: 'Accepted',      when: 'Joined 4 Dec',        exact: 'Accepted 4 Dec 2026, 12:10 PM', by: 'Karthik Raja' },
+    { id: 110, email: 'tanvi@acme-exams.com',    role: 'Reviewer',  status: 'Expired',       when: 'Expired 3 Dec',       exact: 'Expired 3 Dec 2026, 8:00 PM', by: 'Arjun Mehta' },
+    { id: 111, email: 'umesh@acme-exams.com',    role: 'Reviewer',  status: 'Accepted',      when: 'Joined 1 Dec',        exact: 'Accepted 1 Dec 2026, 10:45 AM', by: 'Meera Nair' },
+    { id: 112, email: 'varsha@acme-exams.com',   role: 'Admin',     status: 'Accepted',      when: 'Joined 28 Nov',       exact: 'Accepted 28 Nov 2026, 5:20 PM', by: 'Karthik Raja' },
+    { id: 113, email: 'yash@acme-exams.com',     role: 'Reviewer',  status: 'Revoked',       when: 'Revoked 27 Nov',      exact: 'Revoked 27 Nov 2026 by Karthik Raja', by: 'Karthik Raja' },
+  ];
+  const PER_PAGE = 10;
+
+  function membersPage() {
+    return {
+      tab: 'members',
+      state: 'data',        // data | loading | error
+      viewer: 'Owner',      // Owner | Admin
+      resendFails: false,
+      q: '',
+      filters: { role: '', status: '' },
+      members: structuredClone(MEMBERS),
+      invites: INVITATIONS.map(i => ({ ...i, sending: false })),
+      pending: null,
+      pages: { members: 1, invitations: 1 },
+      protoState: 'owner',
+      protoGroups: [
+        { name: 'Members tab', states: [
+          ['owner', 'Signed in as Owner'],
+          ['admin', 'Signed in as Admin (Owners locked)'],
+          ['no-results', 'No search results'],
+          ['loading', 'Loading'],
+          ['error', 'Couldn’t load'],
+        ] },
+        { name: 'Invitations tab', states: [
+          ['inv', 'All statuses (Owner)'],
+          ['inv-admin', 'Signed in as Admin (Owner invite locked)'],
+          ['inv-empty', 'No invitations yet'],
+          ['inv-resend-fail', 'Resend fails'],
+          ['inv-loading', 'Loading'],
+          ['inv-error', 'Couldn’t load'],
+        ] },
+      ],
+
+      init() {
+        const s = new URLSearchParams(location.search).get('state');
+        if (s) this.pickState(s);
+        // Switching tabs (tabs component writes `tab`) clears search and filters; any filter change goes back to page 1
+        this.$watch('tab', t => { this.q = ''; this.filters = { role: '', status: '' }; this.pages[t] = 1; });
+        this.$watch('filters', () => { this.pages[this.tab] = 1; }, { deep: true });
+      },
+
+      get ready() { return this.state === 'data'; },
+
+      pickState(s) {
+        this.protoState = s;
+        this.members = structuredClone(MEMBERS);
+        this.invites = INVITATIONS.map(i => ({ ...i, sending: false }));
+        this.q = ''; this.filters = { role: '', status: '' }; this.pages = { members: 1, invitations: 1 };
+        this.state = 'data'; this.resendFails = false;
+        this.viewer = s.includes('admin') ? 'Admin' : 'Owner';
+        this.members.forEach(m => m.you = this.viewer === 'Owner' ? m.id === 1 : m.id === 3);
+        this.tab = s.startsWith('inv') ? 'invitations' : 'members';
+        if (s.endsWith('loading')) this.state = 'loading';
+        if (s.endsWith('error')) this.state = 'error';
+        if (s === 'inv-empty') this.invites = [];
+        if (s === 'inv-resend-fail') this.resendFails = true;
+        if (s === 'no-results') this.$nextTick(() => setTimeout(() => this.q = 'zara'));
+        const url = new URL(location); url.searchParams.set('state', s); history.replaceState(null, '', url);
+      },
+
+      setTab(t) { this.tab = t; this.q = ''; this.filters = { role: '', status: '' }; this.pages[t] = 1; },
+      // Clicking a role or status in a row, or a filter menu option, filters the list and goes back to page 1
+      setFilter(key, value) { this.filters[key] = value; this.pages[this.tab] = 1; },
+
+      // ---------- pagination, same as Review Cases ----------
+      currentRows() { return this.tab === 'members' ? this.memberRows() : this.inviteRows(); },
+      get pageCount() { return Math.max(1, Math.ceil(this.currentRows().length / PER_PAGE)); },
+      get page() { return Math.min(this.pages[this.tab], this.pageCount); },
+      pageRows() { const s = (this.page - 1) * PER_PAGE; return this.currentRows().slice(s, s + PER_PAGE); },
+      get rangeFrom() { return this.currentRows().length ? (this.page - 1) * PER_PAGE + 1 : 0; },
+      get rangeTo() { return Math.min(this.page * PER_PAGE, this.currentRows().length); },
+      get pageItems() {
+        const n = this.pageCount, p = this.page;
+        if (n <= 7) return Array.from({ length: n }, (_, i) => i + 1);
+        const items = [1];
+        const from = Math.max(2, p - 1), to = Math.min(n - 1, p + 1);
+        if (from > 2) items.push('…');
+        for (let i = from; i <= to; i++) items.push(i);
+        if (to < n - 1) items.push('…');
+        items.push(n);
+        return items;
+      },
+      goPage(p) { if (p >= 1 && p <= this.pageCount) { this.pages[this.tab] = p; this.$nextTick(() => this.$el.scrollIntoView({ block: 'start', behavior: 'smooth' })); } },
+      detailHref(m) { return `/tpsentinel/members/detail/?id=${m.id}`; },
+      retry() { this.state = 'loading'; setTimeout(() => this.state = 'data', 700); },
+      clearFilters() { this.q = ''; this.filters = { role: '', status: '' }; this.pages[this.tab] = 1; },
+
+      tabCount(t) { return t === 'members' ? this.members.length : this.invites.length; },
+      hasRows() { return this.tab === 'members' ? this.members.length > 0 : this.invites.length > 0; },
+      filterOptions(key) {
+        return key === 'role' ? ['Owner', 'Admin', 'Reviewer', 'Developer'] : ['Pending', 'Not delivered', 'Expired', 'Accepted', 'Revoked'];
+      },
+
+      memberRows() {
+        const q = this.q.trim().toLowerCase();
+        return this.members.filter(m =>
+          (!q || m.name.toLowerCase().includes(q) || m.email.includes(q)) &&
+          (!this.filters.role || m.role === this.filters.role));
+      },
+      inviteRows() {
+        const q = this.q.trim().toLowerCase();
+        return this.invites.filter(i =>
+          (!q || i.email.includes(q)) &&
+          (!this.filters.role || i.role === this.filters.role) &&
+          (!this.filters.status || i.status === this.filters.status));
+      },
+
+      initials(name) { return name.split(' ').map(p => p[0]).slice(0, 2).join(''); },
+      locked(i) { return this.viewer === 'Admin' && i.role === 'Owner'; },
+
+      // Preline badge colours: green joined, amber waiting, red failed, grey closed
+      statusBadge(status) {
+        return {
+          'Pending':       { cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/10 dark:text-amber-500', dot: 'bg-amber-800 dark:bg-amber-500' },
+          'Not delivered': { cls: 'bg-red-100 text-red-800 dark:bg-red-500/10 dark:text-red-500',         dot: 'bg-red-800 dark:bg-red-500' },
+          'Accepted':      { cls: 'bg-teal-100 text-teal-800 dark:bg-teal-500/10 dark:text-teal-500',     dot: 'bg-teal-800 dark:bg-teal-500' },
+          'Expired':       { cls: 'bg-surface text-surface-foreground', dot: 'bg-secondary' },
+          'Revoked':       { cls: 'bg-surface text-surface-foreground', dot: 'bg-secondary' },
+        }[status];
+      },
+
+      resend(i) {
+        i.sending = true;
+        setTimeout(() => {
+          i.sending = false;
+          if (this.resendFails) {
+            this.toast(`Couldn't send to ${i.email}`, 'The email didn’t go out. The old link still works. Try again in a moment.', 'error');
+            return;
+          }
+          Object.assign(i, { status: 'Pending', when: 'Expires in 3 days', exact: 'Expires 14 Dec 2026', by: this.viewer === 'Owner' ? 'Karthik Raja' : 'Arjun Mehta' });
+          this.toast(`Invitation resent to ${i.email}`, 'The old link no longer works. The new one is valid for 72 hours.');
+        }, 800);
+      },
+      askRevoke(i) { this.pending = i; this.$dispatch('open-modal-inv-revoke'); },
+      revoke() {
+        const i = this.pending; if (!i) return;
+        Object.assign(i, { status: 'Revoked', when: 'Revoked just now', exact: 'Revoked 11 Dec 2026' });
+        this.toast(`Invitation to ${i.email} revoked`, '');
+        this.pending = null;
+      },
+      toast(title, description, variant = 'success') {
+        this.$dispatch('toast', { title, description, variant, size: 'compact', position: 'bottom-center' });
+      },
+    };
+  }
+</script>

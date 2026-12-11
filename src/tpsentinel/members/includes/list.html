@@ -1,0 +1,258 @@
+{% from "src/tpsentinel/components/badge.html" import badge %}
+{% from "src/tpsentinel/components/tooltip.html" import tooltip %}
+{% from "src/tpsentinel/components/empty-state.html" import empty_state %}
+{% from "src/tpsentinel/components/pagination.html" import pagination %}
+{% from "src/tpsentinel/components/dropdown.html" import dropdown %}
+
+{% set th = "px-4 py-3 text-start text-sm font-medium text-foreground whitespace-nowrap" %}
+{% set td = "size-px whitespace-nowrap px-4 py-3" %}
+
+<div class="min-w-0 max-w-full bg-card border border-card-line shadow-2xs rounded-xl">
+
+  <!-- Toolbar, same as Review Cases / Webhooks: tabs with counts on the left, search and filter on the right -->
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 min-h-14 py-2 ps-4 pe-2 bg-muted border-b border-card-line rounded-t-xl">
+    <nav class="flex items-center gap-x-1 -ms-1" aria-label="Members views">
+      <template x-for="t in [{ key: 'members', label: 'Members' }, { key: 'invitations', label: 'Invitations' }]" :key="t.key">
+        <button type="button" @click="setTab(t.key)"
+                :aria-current="tab === t.key ? 'page' : null"
+                :class="tab === t.key ? 'text-foreground font-semibold' : 'text-muted-foreground-1 hover:text-foreground'"
+                class="shrink-0 inline-flex items-center gap-x-1.5 py-1.5 px-2 rounded-lg text-sm whitespace-nowrap focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary">
+          <span x-text="t.label"></span>
+          <span x-show="ready" class="inline-flex">
+            {{ badge(x_text="tabCount(t.key)", size="xs", extra_classes="leading-4 tabular-nums") }}
+          </span>
+        </button>
+      </template>
+    </nav>
+
+    <div x-show="ready && hasRows()" class="flex items-center gap-x-1 ms-auto">
+      <!-- Search -->
+      <div class="relative">
+        <svg class="absolute start-2.5 top-1/2 -translate-y-1/2 shrink-0 size-3.5 text-muted-foreground-1 pointer-events-none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input x-model="q" @input="pages[tab] = 1" type="text" :placeholder="tab === 'members' ? 'Search name or email' : 'Search email'" aria-label="Search"
+               class="py-1.5 ps-8 pe-3 block w-44 sm:w-56 bg-layer border border-layer-line rounded-lg text-sm text-foreground placeholder:text-muted-foreground-1 focus:border-primary focus:ring-1 focus:ring-primary">
+      </div>
+
+      <!-- Filter menus, GitHub-style as on Review Cases: Role on both tabs, Status on Invitations -->
+      <template x-for="key in (tab === 'members' ? ['role'] : ['role', 'status'])" :key="key">
+        <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.stop="open = false">
+          <button type="button" @click="open = !open" :aria-expanded="open" aria-haspopup="menu"
+                  :class="filters[key] ? 'text-foreground' : 'text-muted-foreground-1 hover:text-foreground'"
+                  class="inline-flex items-center gap-x-1 py-1.5 px-2 rounded-lg text-sm hover:bg-muted-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary">
+            <span x-text="key === 'role' ? 'Role' : 'Status'"></span>
+            <span x-show="filters[key]" class="size-1.5 rounded-full bg-primary" aria-label="active"></span>
+            <svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div x-show="open" x-cloak role="menu"
+               x-transition:enter="transition ease-out duration-100" x-transition:enter-start="opacity-0 -translate-y-1" x-transition:enter-end="opacity-100 translate-y-0"
+               class="absolute z-50 top-full end-0 mt-1 w-52 flex flex-col bg-dropdown border border-dropdown-line rounded-xl shadow-xl overflow-hidden">
+            <p class="px-3 py-2.5 text-[13px] font-semibold text-foreground border-b border-dropdown-divider" x-text="key === 'role' ? 'Filter by role' : 'Filter by status'"></p>
+            <ul class="p-1">
+              <template x-for="o in filterOptions(key)" :key="o">
+                <li>
+                  <button type="button" @click="setFilter(key, filters[key] === o ? '' : o); open = false" role="menuitemradio" :aria-checked="filters[key] === o"
+                          class="w-full flex items-center gap-x-2.5 py-2 px-2 rounded-lg text-sm text-start text-dropdown-item-foreground hover:bg-dropdown-item-hover focus:outline-hidden focus-visible:bg-dropdown-item-focus">
+                    <span :class="filters[key] === o && 'font-medium text-foreground'" x-text="o"></span>
+                    <svg x-show="filters[key] === o" class="ms-auto shrink-0 size-4 text-primary" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                  </button>
+                </li>
+              </template>
+            </ul>
+            <div x-show="filters[key]" class="p-1 border-t border-dropdown-divider">
+              <button type="button" @click="setFilter(key, ''); open = false"
+                      class="w-full py-2 px-2 rounded-lg text-sm text-start text-muted-foreground-1 hover:text-foreground hover:bg-dropdown-item-hover">
+                Clear filter
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- ============ Members tab: Preline "Account Members Table", data swapped. Whole row opens Member details. ============ -->
+  <div x-show="ready && tab === 'members' && memberRows().length" class="relative overflow-x-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-scrollbar-track [&::-webkit-scrollbar-thumb]:bg-scrollbar-thumb">
+    <div class="min-w-full inline-block align-middle">
+      <table class="min-w-full">
+        <thead class="border-b border-table-line">
+          <tr>
+            <th scope="col" class="min-w-62.5 {{ th }}">Member</th>
+            <th scope="col" class="{{ th }}">Email</th>
+            <th scope="col" class="min-w-48 {{ th }}">Role</th>
+            <th scope="col" class="w-px"><span class="sr-only">Open</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="m in (tab === 'members' ? pageRows() : [])" :key="m.id">
+            <tr @click="location.href = detailHref(m)" class="group cursor-pointer hover:bg-muted-hover">
+              <td class="{{ td }}">
+                <div class="min-w-62.5 w-full flex items-center gap-x-3">
+                  <span class="flex shrink-0 justify-center items-center size-9.5 bg-layer border border-layer-line text-layer-foreground text-xs font-medium uppercase rounded-full" x-text="initials(m.name)"></span>
+                  <div class="grow flex items-center gap-x-2">
+                    <a :href="detailHref(m)" @click.stop class="text-sm font-medium text-foreground hover:underline focus:outline-hidden focus-visible:underline" x-text="m.name"></a>
+                    <span x-show="m.you" class="inline-flex">{{ badge(text="You", size="xs") }}</span>
+                  </div>
+                </div>
+              </td>
+              <td class="{{ td }}">
+                <span class="text-sm text-muted-foreground-2" x-text="m.email"></span>
+              </td>
+              <td class="{{ td }}">
+                <span class="inline-flex items-center gap-x-1.5 text-sm text-muted-foreground-2">
+                  <!-- Role filters the list -->
+                  <button type="button" @click.stop="setFilter('role', m.role)" :title="`Show ${m.role}s`"
+                          class="hover:text-primary hover:underline focus:outline-hidden focus-visible:underline" x-text="m.role"></button>
+                  <!-- Admins can see Owners but can't manage them -->
+                  <template x-if="viewer === 'Admin' && m.role === 'Owner'">
+                    <span class="inline-flex" @click.stop>
+                      {{ tooltip(
+                        content="Only Owners can manage Owners",
+                        trigger='<span tabindex="0" aria-label="Only Owners can manage Owners" class="flex text-muted-foreground-2 focus:outline-hidden"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>',
+                        width="w-max"
+                      ) }}
+                    </span>
+                  </template>
+                </span>
+              </td>
+              <!-- › tells people the row opens Member details -->
+              <td class="{{ td }} w-px text-end">
+                <svg class="inline-block shrink-0 size-4 text-muted-foreground-2 group-hover:text-foreground transition-colors" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ Invitations tab: same table. Rows don't open anything, so no hover and no arrow. ============ -->
+  <div x-show="ready && tab === 'invitations' && inviteRows().length" class="relative overflow-x-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-scrollbar-track [&::-webkit-scrollbar-thumb]:bg-scrollbar-thumb">
+    <div class="min-w-full inline-block align-middle">
+      <table class="min-w-full">
+        <thead class="border-b border-table-line">
+          <tr>
+            <th scope="col" class="min-w-62.5 {{ th }}">Email</th>
+            <th scope="col" class="{{ th }}">Role</th>
+            <th scope="col" class="{{ th }}">Status</th>
+            <th scope="col" class="min-w-44 {{ th }}">Expiry</th>
+            <th scope="col" class="w-px"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="i in (tab === 'invitations' ? pageRows() : [])" :key="i.id">
+            <tr>
+              <td class="{{ td }}">
+                <div class="min-w-62.5 w-full flex items-center gap-x-3">
+                  <span class="flex shrink-0 justify-center items-center size-9.5 bg-layer border border-layer-line text-layer-foreground text-xs font-medium uppercase rounded-full" x-text="i.email[0]"></span>
+                  <div class="grow">
+                    <span class="block text-sm font-medium text-foreground" x-text="i.email"></span>
+                    <span class="block text-xs text-muted-foreground-2" x-text="`Invited by ${i.by}`"></span>
+                  </div>
+                </div>
+              </td>
+              <td class="{{ td }}">
+                <!-- Role filters the list -->
+                <button type="button" @click="setFilter('role', i.role)" :title="`Show ${i.role} invitations`"
+                        class="text-sm text-muted-foreground-2 hover:text-primary hover:underline focus:outline-hidden focus-visible:underline" x-text="i.role"></button>
+              </td>
+              <td class="{{ td }}">
+                <!-- Preline status badge; clicking it filters by that status -->
+                <button type="button" @click="setFilter('status', i.status)" :title="`Show ${i.status.toLowerCase()} invitations`"
+                        :class="statusBadge(i.status).cls" class="inline-flex items-center gap-x-1.5 py-1.5 px-2.5 text-xs font-medium rounded-full hover:ring-1 hover:ring-current focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary">
+                  <span :class="statusBadge(i.status).dot" class="size-1.5 inline-block rounded-full"></span>
+                  <span x-text="i.status"></span>
+                </button>
+              </td>
+              <td class="{{ td }}">
+                <span class="text-sm" :class="i.status === 'Not delivered' ? 'text-red-600 dark:text-red-500' : 'text-muted-foreground-2'" :title="i.exact" x-text="i.when"></span>
+              </td>
+              <td class="{{ td }} w-px text-end">
+                <!-- Admins can't touch Owner invitations -->
+                <template x-if="locked(i)">
+                  <span class="text-xs text-muted-foreground-2">Only Owners can manage</span>
+                </template>
+                <template x-if="!locked(i)">
+                  <div class="inline-flex items-center gap-x-1">
+                    <!-- Resend: pending, expired or not delivered. In the row, as Vercel does. -->
+                    <button x-show="['Pending', 'Expired', 'Not delivered'].includes(i.status)" type="button" @click="resend(i)" :disabled="!!i.sending"
+                            class="py-1.5 px-2.5 inline-flex items-center gap-x-1.5 text-xs font-medium rounded-lg bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover disabled:opacity-60 disabled:pointer-events-none focus:outline-hidden focus:bg-layer-focus">
+                      <svg x-show="i.sending" class="animate-spin size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                      <span x-text="i.sending ? 'Sending…' : 'Resend'"></span>
+                    </button>
+                    <!-- Revoke lives in the ⋮ menu (TPSentinel dropdown) so the row isn't shouting red. Pending and not delivered only. -->
+                    <template x-if="['Pending', 'Not delivered'].includes(i.status)">
+                      <span class="inline-flex">
+                        {{ dropdown(trigger="ellipsis-vertical", width="medium", items=[
+                          { label: "Revoke invitation", variant: "danger", attrs: '@click="open = false; askRevoke(i)"', icon: '<svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>' }
+                        ]) }}
+                      </span>
+                    </template>
+                    <!-- Keeps Resend lined up on rows with nothing to revoke -->
+                    <span x-show="i.status === 'Expired'" class="inline-block size-8" aria-hidden="true"></span>
+                  </div>
+                </template>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Card footer: ui-system pagination (TPSentinel copy), same as Review Cases. Only when there's more than one page. -->
+  <div x-show="ready && pageCount > 1" class="py-3 px-4 border-t border-card-line">
+    {{ pagination(show_go_to=true, x_items="pageItems", x_current="page", x_last="pageCount", x_go="goPage", x_from="rangeFrom", x_to="rangeTo", x_total="currentRows().length") }}
+  </div>
+
+  <!-- Loading: skeleton rows in the same shape -->
+  <ul x-show="state === 'loading'" aria-busy="true" aria-label="Loading">
+    <template x-for="n in 5" :key="n">
+      <li class="flex items-center gap-x-3 py-3 px-4 animate-pulse">
+        <span class="shrink-0 size-9.5 rounded-full bg-surface"></span>
+        <div class="flex-1 space-y-2.5"><div class="h-4 w-72 max-w-full rounded-full bg-surface"></div><div class="h-3 w-40 max-w-full rounded-full bg-surface"></div></div>
+      </li>
+    </template>
+  </ul>
+
+  <!-- Error -->
+  <div x-show="state === 'error'">
+    {{ empty_state(
+      title="Couldn't load members",
+      x_title="tab === 'members' ? `Couldn't load members` : `Couldn't load invitations`",
+      description="Something went wrong on our side. Try again in a moment.",
+      icon="cloud-off",
+      primary_action_text="Try again",
+      primary_action_attrs='@click="retry()"',
+      compact=true,
+      wrap_card=false
+    ) }}
+  </div>
+
+  <!-- No invitations yet -->
+  <div x-show="ready && tab === 'invitations' && !hasRows()">
+    {{ empty_state(
+      title="No invitations",
+      description="People you invite show up here until they join.",
+      icon="mail",
+      primary_action_text="Invite member",
+      primary_action_href="/tpsentinel/members/invite/",
+      primary_action_icon="user-plus",
+      compact=true,
+      wrap_card=false
+    ) }}
+  </div>
+
+  <!-- Nothing for this search or filter -->
+  <div x-show="ready && hasRows() && !(tab === 'members' ? memberRows() : inviteRows()).length">
+    {{ empty_state(
+      title="No matches",
+      x_title="tab === 'members' ? 'No members match' : 'No invitations match'",
+      description="Try another name, email or filter.",
+      icon="search",
+      secondary_action_text="Clear search and filters",
+      secondary_action_attrs='@click="clearFilters()"',
+      compact=true,
+      wrap_card=false
+    ) }}
+  </div>
+</div>
