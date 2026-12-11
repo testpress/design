@@ -1,0 +1,84 @@
+---
+design_view: "No organization"
+permalink: /tpsentinel/organization/none/
+tags: tpsentinel
+title: No organization
+---
+
+{% extends "src/tpsentinel/layout/auth_base.html" %}
+
+{# PR 13: No-organization page. Shown to a signed-in user with no active organization membership (never had one,
+   or removed from their last one). PRD: explain it, offer Create organization, say how to get an invitation,
+   sign out; an invitation can be accepted with this same account. Same card as Create organization. #}
+{% set primary_btn = "py-2.5 px-3 w-full inline-flex justify-center items-center gap-x-2 text-sm font-semibold rounded-lg bg-primary border border-primary-line text-primary-foreground hover:bg-primary-hover disabled:opacity-70 disabled:pointer-events-none focus:outline-hidden focus:bg-primary-focus" %}
+{% set secondary_btn = "py-2.5 px-3 w-full inline-flex justify-center items-center gap-x-2 text-sm font-medium rounded-lg bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:outline-hidden focus:bg-layer-focus" %}
+{% set card = "p-5 flex flex-col bg-card border border-card-line shadow-xs rounded-2xl space-y-5" %}
+
+{% block content %}
+<div x-data="noOrg()" class="space-y-5">
+
+  <div class="{{ card }}">
+    <div class="text-center">
+      <span class="mb-5 shrink-0 size-14 mx-auto flex justify-center items-center rounded-full bg-surface text-muted-foreground-1">
+        <svg class="shrink-0 size-7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>
+      </span>
+      <h1 class="text-xl sm:text-2xl font-semibold text-foreground">You're not in an organization</h1>
+      <p class="mt-1 text-sm text-muted-foreground-1" x-show="!removedFrom">Create your own, or ask an organization's Owner or Admin to invite you.</p>
+      <p class="mt-1 text-sm text-muted-foreground-1" x-show="removedFrom" x-cloak>You no longer have access to <span class="font-medium text-foreground" x-text="removedFrom"></span>. Create your own organization, or ask an Owner or Admin to invite you again.</p>
+    </div>
+
+    <!-- A valid invitation for this email: accept it with this account (PRD) -->
+    <template x-if="invite">
+      <div class="p-4 flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl bg-surface">
+        <div class="grow">
+          <p class="text-sm font-medium text-foreground">You're invited to <span x-text="invite.org"></span></p>
+          <p class="text-xs text-muted-foreground-1"><span x-text="invite.by"></span> invited you as <span x-text="invite.role"></span>. Expires <span x-text="invite.expires"></span>.</p>
+        </div>
+        <a href="/tpsentinel/invitation/?state=accept" class="shrink-0 py-2 px-3 inline-flex justify-center items-center text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary-hover focus:outline-hidden focus:bg-primary-focus">Accept</a>
+      </div>
+    </template>
+
+    <div class="space-y-3">
+      <a href="/tpsentinel/organization/create/?state=no-org" :class="invite ? '{{ secondary_btn }}' : '{{ primary_btn }}'">Create organization</a>
+    </div>
+
+    <!-- How invitations work -->
+    <div x-show="!invite" class="pt-5 border-t border-card-divider">
+      <p class="text-sm font-medium text-foreground">Joining an existing organization?</p>
+      <p class="mt-1 text-sm text-muted-foreground-1">Ask its Owner or Admin to invite <span class="text-foreground">karthik@acme-exams.com</span>. Open the link in the invitation email and you'll join with this account.</p>
+    </div>
+  </div>
+
+  <p class="text-sm text-center text-muted-foreground-1">
+    Signed in as <span class="text-foreground">karthik@acme-exams.com</span> ·
+    <a href="/tpsentinel/authentication/login/" class="text-primary decoration-2 hover:underline focus:outline-hidden focus:underline font-medium">Sign out</a>
+  </p>
+
+  {% include "../../webhooks/includes/prototype.html" %}
+</div>
+{% endblock content %}
+
+{% block extra_scripts %}
+{{ super() }}
+<script>
+  function noOrg() {
+    return {
+      removedFrom: '', invite: null,
+      protoState: 'never',
+      protoGroups: [
+        { name: 'No organization', states: [
+          ['never', 'Never had an organization'],
+          ['removed', 'Removed from last organization'],
+          ['invited', 'Has a valid invitation'],
+        ] },
+      ],
+      init() { const s = new URLSearchParams(location.search).get('state'); if (s) this.pickState(s); },
+      pickState(s) {
+        this.protoState = s;
+        this.removedFrom = s === 'removed' ? 'Acme Exams' : '';
+        this.invite = s === 'invited' ? { org: 'Northwind Academy', by: 'Meera Pillai', role: 'a Reviewer', expires: '18 Dec' } : null;
+      },
+    };
+  }
+</script>
+{% endblock %}
