@@ -1,0 +1,115 @@
+---
+design_view: "Create organization"
+permalink: /tpsentinel/organization/create/
+tags: tpsentinel
+title: Create organization
+---
+
+{% extends "src/tpsentinel/layout/auth_base.html" %}
+
+{# PR 12: Create organization. Same card, field and buttons as TPSentinel's Sign up page; the only organization field
+   Sign up asks for is the name, so that's the only field here (PRD: "Organization name and any existing required
+   organization creation information"). Opened from the organization switcher or the no-organization page. #}
+{% set field = "py-2 sm:py-2.5 px-3 block w-full bg-layer border-layer-line rounded-lg sm:text-sm text-foreground placeholder:text-muted-foreground focus:border-primary-focus focus:ring-primary-focus disabled:opacity-50 disabled:pointer-events-none" %}
+{% set primary_btn = "py-2.5 px-3 w-full inline-flex justify-center items-center gap-x-2 text-sm font-semibold rounded-lg bg-primary border border-primary-line text-primary-foreground hover:bg-primary-hover disabled:opacity-70 disabled:pointer-events-none focus:outline-hidden focus:bg-primary-focus" %}
+{% set secondary_btn = "py-2.5 px-3 w-full inline-flex justify-center items-center gap-x-2 text-sm font-medium rounded-lg bg-layer border border-layer-line text-layer-foreground shadow-2xs hover:bg-layer-hover focus:outline-hidden focus:bg-layer-focus" %}
+{% set card = "p-5 flex flex-col bg-card border border-card-line shadow-xs rounded-2xl space-y-5" %}
+
+{% block content %}
+<div x-data="createOrg()" class="space-y-5">
+
+  <!-- ===== Form ===== -->
+  <div x-show="view === 'form'" x-cloak class="{{ card }}">
+    <div class="text-center">
+      <h1 class="text-xl sm:text-2xl font-semibold text-foreground">Create an organization</h1>
+      <p class="mt-1 text-sm text-muted-foreground-1">You'll be its Owner and can invite your team next.</p>
+    </div>
+
+    <!-- Couldn't create: inline, nothing was made -->
+    <div x-show="failed" class="p-3 flex gap-x-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800 dark:bg-red-500/10 dark:border-red-900 dark:text-red-400" role="alert">
+      <i class="shrink-0 size-4 mt-0.5" data-lucide="circle-alert"></i>
+      <span>Couldn't create the organization. Nothing was created, so you can try again.</span>
+    </div>
+
+    <form @submit.prevent="create()" novalidate class="space-y-5">
+      <div>
+        <label for="org-name" class="block mb-2 text-sm font-medium text-foreground">Organization name</label>
+        <input id="org-name" type="text" x-model="name" maxlength="80" autocomplete="organization" autofocus
+               @input="error = ''; failed = false"
+               class="{{ field }}" :class="error && 'border-red-500! focus:border-red-500! focus:ring-red-500!'" placeholder="Acme Exams">
+        <p x-show="error" class="mt-1.5 text-xs text-red-500" x-text="error"></p>
+        <p x-show="!error" class="mt-1.5 text-xs text-muted-foreground-1">Usually your company or institute name. You can change it later.</p>
+      </div>
+      <button type="submit" :disabled="busy" class="{{ primary_btn }}">
+        <svg x-show="busy" x-cloak class="animate-spin size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+        <span x-text="busy ? 'Creating…' : 'Create organization'"></span>
+      </button>
+      <a :href="cancelHref" class="{{ secondary_btn }}">Cancel</a>
+    </form>
+  </div>
+
+  <!-- Who they are, and that other organizations stay as they are -->
+  <p x-show="view === 'form'" x-cloak class="text-sm text-center text-muted-foreground-1">
+    Signed in as <span class="text-foreground">karthik@acme-exams.com</span>.
+    <span x-show="hasOrgs">Your other organizations aren't affected.</span>
+  </p>
+
+  <!-- ===== Created: then open the new organization's Dashboard as Owner (PRD) ===== -->
+  <div x-show="view === 'done'" x-cloak class="{{ card }}">
+    <div class="text-center">
+      <span class="mb-5 shrink-0 size-14 md:size-16 mx-auto flex justify-center items-center border-2 border-primary text-primary rounded-full"><i class="shrink-0 size-8" data-lucide="check"></i></span>
+      <h1 class="text-xl sm:text-2xl font-semibold text-foreground"><span x-text="name.trim()"></span> is ready</h1>
+      <p class="mt-1 text-sm text-muted-foreground-1">You're its Owner. Taking you to the Dashboard…</p>
+    </div>
+    <a href="/tpsentinel/" class="{{ primary_btn }}">Go to Dashboard</a>
+  </div>
+
+  {% include "../../webhooks/includes/prototype.html" %}
+</div>
+{% endblock content %}
+
+{% block extra_scripts %}
+{{ super() }}
+<script>
+  function createOrg() {
+    return {
+      view: 'form', name: '', error: '', busy: false, failed: false, failNext: false, hasOrgs: true,
+      get cancelHref() { return this.hasOrgs ? '/tpsentinel/' : '/tpsentinel/organization/none/'; },
+      protoState: 'switcher',
+      protoGroups: [
+        { name: 'Create organization', states: [
+          ['switcher', 'From the organization switcher'],
+          ['no-org', 'From the no-organization page'],
+          ['missing', 'Name missing'],
+          ['too-short', 'Name too short'],
+          ['creating', 'Creating'],
+          ['fail', 'Creation fails'],
+          ['done', 'Created'],
+        ] },
+      ],
+      init() { const s = new URLSearchParams(location.search).get('state'); if (s) this.pickState(s); },
+      pickState(s) {
+        this.protoState = s;
+        Object.assign(this, { view: 'form', name: '', error: '', busy: false, failed: false, failNext: s === 'fail', hasOrgs: s !== 'no-org' });
+        if (s === 'missing') this.$nextTick(() => this.create());
+        if (s === 'too-short') { this.name = 'A'; this.$nextTick(() => this.create()); }
+        if (s === 'creating') { this.name = 'Northwind Academy'; this.busy = true; }
+        if (s === 'fail') { this.name = 'Northwind Academy'; this.$nextTick(() => this.create()); }
+        if (s === 'done') { this.name = 'Northwind Academy'; this.view = 'done'; }
+      },
+      create() {
+        const n = this.name.trim();
+        this.failed = false;
+        if (!n) { this.error = 'Enter a name for your organization.'; return; }
+        if (n.length < 2) { this.error = 'Use at least 2 characters.'; return; }
+        this.busy = true;
+        setTimeout(() => {
+          this.busy = false;
+          if (this.failNext) { this.failNext = false; this.failed = true; return; }
+          this.view = 'done';
+        }, 900);
+      },
+    };
+  }
+</script>
+{% endblock %}
