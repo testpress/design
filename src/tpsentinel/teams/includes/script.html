@@ -1,0 +1,107 @@
+<script>
+  // Prototype data. Same Team names as Members / Member details.
+  const TEAMS_DATA = [
+    { id: 1, name: 'CA Final reviewers', description: 'Checks CA Final mock tests and finals.', reviewers: 5, workspaces: 2 },
+    { id: 2, name: 'Night shift', description: 'Covers sessions after 8 PM.', reviewers: 3, workspaces: 4 },
+    { id: 3, name: 'Banking exams', description: 'Bank PO and clerk mock series.', reviewers: 2, workspaces: 1 },
+    { id: 4, name: 'CMA reviewers', description: '', reviewers: 4, workspaces: 2 },
+    { id: 5, name: 'Weekend backup', description: 'Steps in when the queue is long on Saturdays and Sundays.', reviewers: 6, workspaces: 6 },
+    { id: 6, name: 'New reviewers', description: 'First month, reviews double-checked.', reviewers: 0, workspaces: 0 },
+    { id: 7, name: 'Foundation batch', description: 'CA Foundation Dec 2026.', reviewers: 3, workspaces: 0 },
+    { id: 8, name: 'Senior reviewers', description: 'Handles flagged and escalated cases.', reviewers: 2, workspaces: 6 },
+    ...['Intermediate group A', 'Intermediate group B', 'Morning shift', 'South zone', 'North zone', 'Hindi medium'].map((name, i) => ({
+      id: 9 + i, name, description: '', reviewers: (i * 3) % 7 + 1, workspaces: (i % 3) + 1,
+    })),
+  ];
+  // Who and what is in each Team, for the avatar stack and workspace list
+  const REVIEWER_NAMES = ['Priya Sharma', 'Rahul Verma', 'Divya Krishnan', 'Sanjay Iyer', 'Lakshmi Narayanan', 'Farhan Ali', 'Gayathri Menon', 'Harish Kumar', 'Isha Kapoor', 'Joseph Mathew', 'Kavya Reddy'];
+  const WORKSPACE_NAMES = ['CA Final · Nov 2026', 'CA Final · May 2027', 'CA Intermediate · Nov 2026', 'CA Foundation · Dec 2026', 'CMA Inter · Dec 2026', 'Bank PO Mock Series'];
+  TEAMS_DATA.forEach((t, i) => {
+    t.people = Array.from({ length: t.reviewers }, (_, k) => REVIEWER_NAMES[(i * 2 + k) % REVIEWER_NAMES.length]);
+    t.spaces = Array.from({ length: t.workspaces }, (_, k) => WORKSPACE_NAMES[(i + k) % WORKSPACE_NAMES.length]);
+  });
+  const TEAMS_PER_PAGE = 10;
+
+  function teamsPage() {
+    return {
+      state: 'data',   // loading | error | empty | data
+      teams: structuredClone(TEAMS_DATA),
+      q: '',
+      pageNo: 1,
+      form: { name: '', description: '', error: '', saving: false },
+      protoState: 'data',
+      protoGroups: [
+        { name: 'List', states: [
+          ['data', 'Teams'],
+          ['few', 'A few Teams (no pagination)'],
+          ['empty', 'No Teams yet'],
+          ['no-results', 'Search with no match'],
+          ['loading', 'Loading'],
+          ['error', 'Couldn’t load'],
+        ] },
+        { name: 'Create Team', states: [
+          ['create', 'Open'],
+          ['create-missing', 'Name missing'],
+          ['create-duplicate', 'Name already used'],
+        ] },
+      ],
+
+      init() {
+        this.$watch('q', () => this.pageNo = 1);
+        const s = new URLSearchParams(location.search).get('state');
+        if (s) this.pickState(s);
+      },
+      pickState(s) {
+        this.protoState = s;
+        this.teams = s === 'few' ? structuredClone(TEAMS_DATA.slice(0, 4)) : s === 'empty' ? [] : structuredClone(TEAMS_DATA);
+        this.q = ''; this.pageNo = 1;
+        this.$dispatch('close-modal-team-create');
+        this.state = ['loading', 'error', 'empty'].includes(s) ? s : 'data';
+        if (s === 'loading') setTimeout(() => { if (this.protoState === 'loading') this.state = 'data'; }, 1500);
+        if (s === 'no-results') this.$nextTick(() => setTimeout(() => this.q = 'zz'));
+        if (s.startsWith('create')) this.$nextTick(() => {
+          this.openCreate();
+          setTimeout(() => {
+            if (s === 'create-missing') this.create();
+            if (s === 'create-duplicate') { this.form.name = 'night shift'; this.create(); }
+          }, 60);
+        });
+      },
+
+      get ready() { return this.state === 'data'; },
+      rows() {
+        const q = this.q.trim().toLowerCase();
+        return q ? this.teams.filter(t => (t.name + ' ' + t.description).toLowerCase().includes(q)) : this.teams;
+      },
+      get pageCount() { return Math.max(1, Math.ceil(this.rows().length / TEAMS_PER_PAGE)); },
+      get page() { return Math.min(this.pageNo, this.pageCount); },
+      pageRows() { return this.rows().slice((this.page - 1) * TEAMS_PER_PAGE, this.page * TEAMS_PER_PAGE); },
+      get rangeFrom() { return this.rows().length ? (this.page - 1) * TEAMS_PER_PAGE + 1 : 0; },
+      get rangeTo() { return Math.min(this.page * TEAMS_PER_PAGE, this.rows().length); },
+      get pageItems() { return Array.from({ length: this.pageCount }, (_, i) => i + 1); },
+      goPage(p) { if (p >= 1 && p <= this.pageCount) this.pageNo = p; },
+      initials(n) { return n.split(' ').map(p => p[0]).slice(0, 2).join(''); },
+      href(t) { return `/tpsentinel/teams/detail/?id=${t.id}`; },
+      retry() { this.state = 'loading'; setTimeout(() => this.state = 'data', 800); },
+
+      openCreate() {
+        this.form = { name: '', description: '', error: '', saving: false };
+        this.$dispatch('open-modal-team-create');
+      },
+      create() {
+        const name = this.form.name.trim();
+        if (!name) { this.form.error = 'Give the Team a name.'; return; }
+        if (this.teams.some(t => t.name.toLowerCase() === name.toLowerCase())) { this.form.error = 'A Team with this name already exists.'; return; }
+        this.form.saving = true;
+        setTimeout(() => {
+          this.form.saving = false;
+          const t = { id: Date.now(), name, description: this.form.description.trim(), reviewers: 0, workspaces: 0, people: [], spaces: [], isNew: true };
+          this.teams.unshift(t);
+          this.state = 'data'; this.q = ''; this.pageNo = 1;
+          this.$dispatch('close-modal-team-create');
+          this.$dispatch('toast', { title: `${name} created`, description: 'Open it to add Reviewers and workspaces.', variant: 'success', size: 'compact', position: 'bottom-center' });
+        }, 700);
+      },
+    };
+  }
+</script>
