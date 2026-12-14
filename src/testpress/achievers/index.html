@@ -1,0 +1,165 @@
+---
+title: Achievers
+tags: testpress
+date: 2026-12-14
+---
+
+{% extends "layouts/student_base.html" %}
+
+{% block content %}
+<div class="bg-gray-100 min-h-screen flex flex-col" x-data="achieversPage()">
+  {% include "../landing_page/includes/header.html" %}
+
+  {# Achievers page: title, category chips, a grid of achiever cards (includes/card.html), the story popup
+     and one sticky CTA pill. Page frame from Preline "Circular Team Portrait Grid". #}
+  <main class="grow w-full max-w-6xl px-4 pt-8 pb-12 sm:px-6 lg:px-8 lg:pt-10 lg:pb-14 mx-auto">
+    <!-- Title -->
+    <div class="max-w-2xl">
+      <h1 class="text-2xl font-bold md:text-3xl md:leading-tight text-gray-800" x-text="showcase.title"></h1>
+      <p x-show="showcase.description" class="mt-1 text-gray-600" x-text="showcase.description"></p>
+    </div>
+    <!-- End Title -->
+
+    {# Same chip as the ui-system date picker's quick chips (ui-system/components/date-picker.html), used on Course feedback and Live class hours.
+       Scrolls sideways when there are many. Sized up (py-2 px-4 text-sm) and left-aligned with the title, after the reference sample. #}
+    <div x-show="tabs.length > 1" class="relative mt-5 flex items-center overflow-hidden">
+      <nav class="--prevent-on-load-init flex flex-row items-center gap-2 py-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Categories" role="tablist">
+        <template x-for="t in tabs" :key="t.id">
+          <button type="button" role="tab" @click="pick(t.id)" :aria-selected="selected === t.id"
+                  :class="selected === t.id ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'"
+                  class="shrink-0 py-2 px-4 rounded-full border text-sm font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  x-text="t.name"></button>
+        </template>
+      </nav>
+      <div class="sm:hidden absolute top-0 end-0 h-full w-12 pointer-events-none bg-gradient-to-l from-gray-100 via-gray-100/90 to-transparent"></div>
+    </div>
+
+    {# Cards layout, after Shantanu's ChatGPT reference (Basecamp, Dec 10), built from Preline pieces:
+       Preline card (white, border, rounded-xl), circular avatar beside the name, the two highlights with labels (no panel),
+       the start of the testimonial, and the video link. #}
+    <div class="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+      <template x-for="a in shown.slice(0, visible)" :key="'c' + a.id">
+        {% include "./includes/card.html" %}
+      </template>
+    </div>
+
+    {# Show more: 12 at a time (4 rows of 3, 6 rows of 2). Not infinite scroll, so the footer and the CTA stay reachable.
+       Preline white button. #}
+    <div x-show="shown.length > visible" class="mt-8 flex justify-center">
+      <button type="button" @click="visible += 12"
+              class="py-2.5 px-4 inline-flex items-center gap-x-2 text-sm font-medium rounded-lg border border-gray-200 bg-white text-gray-800 shadow-sm hover:bg-gray-50 focus:outline-none focus:bg-gray-50">
+        Show more achievers
+        <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+    </div>
+
+
+    <!-- End list -->
+
+    {# CTA: one sticky pill (category button first, else the general one). It stays pinned to the bottom of the
+       screen while the visitor scrolls the cards, then rests after the last card, so it never covers the footer.
+       The heading line is fixed product copy; the admin sets only the button text and link (PRD).
+       On mobile the lead-in line hides so the pill fits. #}
+    <div x-show="cta" class="sticky bottom-3 sm:bottom-6 z-40 mt-10 flex justify-center pointer-events-none">
+      {# Preline "Circular Team Portrait Grid" hiring card, with our colour; a soft shadow only while it floats over the cards. #}
+      <div class="pointer-events-auto bg-white border border-gray-200 py-2 px-3 rounded-full transition-shadow" :class="ctaFloating && 'shadow-md'">
+        <div class="flex items-center gap-x-3">
+          <span class="hidden sm:inline text-sm text-gray-800">Your success story could be next.</span>
+          <a :href="cta && cta.url"
+             class="group inline-flex items-center gap-x-2 text-sm font-medium text-emerald-600 hover:text-emerald-700 focus:outline-none focus:text-emerald-700 whitespace-nowrap">
+            <span x-text="cta && cta.text"></span>
+            <svg class="shrink-0 size-4 transition-transform duration-200 group-hover:translate-x-1 group-focus:translate-x-1 motion-reduce:transition-none" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </a>
+        </div>
+      </div>
+    </div>
+    {# Marks where the pill rests; while this is off screen the pill is floating over the cards, so it gets a shadow. #}
+    <div x-ref="ctaEnd" class="h-px" aria-hidden="true"></div>
+  </main>
+
+  {% include "../landing_page/includes/footer.html" %}
+
+  {% include "./includes/story_modal.html" %}
+
+  {% include "./includes/prototype.html" %}
+</div>
+{% endblock %}
+
+{% block script %}
+  {% include "./includes/data.html" %}
+  <script>
+    function achieversPage() {
+      return {
+        showcase: ACH_SHOWCASE,
+        selected: "all",
+        viewing: null,
+        state: { fields: "full", cta: "both", categories: "many", photos: "all" },
+        groups: [
+          { key: "cta", name: "Button", states: [["both", "General and category buttons"], ["global", "Only the general button"], ["category", "Only category buttons"], ["none", "No button"]] },
+          { key: "categories", name: "Categories", states: [["many", "4 categories"], ["none", "No categories (no tabs)"]] },
+          { key: "fields", name: "Fields", states: [["full", "All filled"], ["sparse", "Some missing (no result / no quote)"]] },
+          { key: "photos", name: "Photos", states: [["all", "Most have photos"], ["none", "No photos added"]] },
+        ],
+
+        ctaFloating: false,
+        visible: 12,
+
+        init() {
+          new IntersectionObserver(([e]) => { this.ctaFloating = !e.isIntersecting; }).observe(this.$refs.ctaEnd);
+          const c = new URLSearchParams(location.search).get("category");
+          if (c) this.selected = c;
+        },
+
+        get achievers() {
+          return ACH_ACHIEVERS.map((a) => ({
+            ...a,
+            category: this.state.categories === "none" ? null : a.category,
+            photo: this.state.photos === "none" ? null : a.photo,
+            // "Some fields missing": the PRD allows an achiever with no result or no quote.
+            highlights: this.state.fields === "sparse" && a.id === 12 ? [] : a.highlights,
+            testimonial: this.state.fields === "sparse" && [8, 3].includes(a.id) ? "" : a.testimonial,
+          }));
+        },
+
+        // Only categories that have published achievers.
+        get categories() {
+          return ACH_CATEGORIES.filter((c) => this.achievers.some((a) => a.category === c.id));
+        },
+
+        get tabs() {
+          return [{ id: "all", name: "All" }].concat(this.categories);
+        },
+
+        get shown() {
+          if (this.selected === "all") return achCombined(this.achievers, ACH_CATEGORIES);
+          return this.achievers.filter((a) => a.category === this.selected).sort((x, y) => x.position - y.position);
+        },
+
+        // The category's own button first, then the general one, else none.
+        get cta() {
+          const general = ["both", "global"].includes(this.state.cta) ? this.showcase.cta : null;
+          const cat = this.categories.find((c) => c.id === this.selected);
+          const own = ["both", "category"].includes(this.state.cta) && cat ? cat.cta : null;
+          return own || general;
+        },
+
+        pick(id) {
+          this.selected = id;
+          this.visible = 12;
+          // Shareable link for one category.
+          history.replaceState(null, "", id === "all" ? location.pathname : `?category=${id}`);
+        },
+
+        view(a) {
+          this.viewing = a;
+          this.$dispatch("open-modal-achiever");
+        },
+
+        setState(key, value) {
+          this.state[key] = value;
+          if (!this.tabs.some((t) => t.id === this.selected)) this.pick("all");
+        },
+      };
+    }
+  </script>
+{% endblock script %}
