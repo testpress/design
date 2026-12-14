@@ -1,0 +1,86 @@
+---
+title: Error pages (403, 404)
+tags: testpress
+permalink: /testpress/error_pages/
+---
+
+{% extends "layouts/base.html" %}
+
+{# Redesign of Testpress's 403 and 404 pages (Basecamp card 10593263012).
+   The live error pages are standalone (no app navbar). Layout follows Basecamp's own "nothing to show" page:
+   grey page, institute logo above one white bordered card, centred on screen, no error code.
+   Inside the card: a bold heading that says what happened, then plain sentences, left-aligned.
+   403 names the exact permission to turn on (the point of the card) and offers Reload page + Go back,
+   since the fix is an admin turning the permission on. 404 lists the likely reasons, like Basecamp.
+   Go back returns to the previous page (admins have no dashboard); with no history it opens the site home. #}
+{% set primary_btn = "py-2.5 px-4 inline-flex justify-center items-center gap-x-2 text-sm font-medium rounded-lg bg-primary-600 border border-transparent text-white hover:bg-primary-700 focus:outline-none focus:bg-primary-700 dark:bg-primary-500 dark:hover:bg-primary-600 dark:focus:bg-primary-600" %}
+{% set secondary_btn = "py-2.5 px-4 inline-flex justify-center items-center gap-x-2 text-sm font-medium rounded-lg bg-white border border-gray-200 text-gray-800 shadow-sm hover:bg-gray-50 focus:outline-none focus:bg-gray-50 dark:bg-neutral-900 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-800 dark:focus:bg-neutral-800" %}
+{% set back_icon = '<svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>' %}
+{% set reload_icon = '<svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>' %}
+{% set go_back = "history.length > 1 ? history.back() : location.assign('/')" %}
+
+{% block body %}
+<body class="min-h-full bg-gray-50 dark:bg-neutral-900">
+<script>
+  window.FB_STATES = {
+    initial: new URLSearchParams(location.search).get('state') || '403',
+    groups: [
+      { name: '403 Forbidden', states: [['403', 'Missing one permission'], ['403-many', 'Missing several permissions'], ['403-generic', 'No permission named']] },
+      { name: '404 Not found', states: [['404', 'Page not found']] },
+    ],
+  };
+</script>
+
+<div class="min-h-screen flex flex-col justify-center max-w-lg mx-auto px-4 py-24"
+     x-data="{ s: window.FB_STATES.initial, perms: { '403': { what: 'view exams', names: ['Can view exam'] }, '403-many': { what: 'view or edit exams', names: ['Can view exam', 'Can change exam'] } } }"
+     @fb-state.window="s = $event.detail">
+  <!-- The card itself is centred on screen; the logo hangs above it so it doesn't push the card down -->
+  <main id="content" class="relative">
+    <div class="absolute bottom-full inset-x-0 mb-8 flex justify-center">
+      <a class="flex-none" href="/" aria-label="Brilliant Study Centre">
+        <img class="h-10 w-auto" src="https://brilliantpala.org/wp-content/uploads/2021/12/brilliant-logo-2.webp" alt="Brilliant Study Centre">
+      </a>
+    </div>
+
+    <div class="p-6 sm:p-8 bg-white border border-gray-200 rounded-xl shadow-sm dark:bg-neutral-800 dark:border-neutral-700">
+
+      <!-- 403 -->
+      <div x-show="s.startsWith('403')">
+        <h1 class="text-xl font-semibold text-gray-800 dark:text-neutral-200">
+          <span x-show="perms[s]">You don't have permission to <span x-text="perms[s] && perms[s].what"></span></span>
+          <span x-show="!perms[s]">You don't have access to this page</span>
+        </h1>
+        <p class="mt-4 text-gray-600 dark:text-neutral-300">
+          <template x-if="perms[s]">
+            <span>Ask your admin to turn on
+              <template x-for="(n, i) in perms[s].names" :key="n"><span><span x-show="i" x-text="i === perms[s].names.length - 1 ? ' and ' : ', '"></span><span class="font-semibold text-gray-800 dark:text-neutral-200" x-text="n"></span></span></template>
+              for your role, then reload this page.</span>
+          </template>
+          <template x-if="!perms[s]"><span>Ask your admin for access, then reload this page.</span></template>
+        </p>
+        <div class="mt-6 flex flex-wrap gap-2">
+          <button type="button" onclick="location.reload()" class="{{ secondary_btn }}">{{ reload_icon | safe }}Reload page</button>
+          <button type="button" onclick="{{ go_back }}" class="{{ primary_btn }}">{{ back_icon | safe }}Go back</button>
+        </div>
+      </div>
+
+      <!-- 404 -->
+      <div x-show="s === '404'" x-cloak>
+        <h1 class="text-xl font-semibold text-gray-800 dark:text-neutral-200">Sorry, we can't find this page</h1>
+        <p class="mt-4 text-gray-600 dark:text-neutral-300">This could be because:</p>
+        <ul class="mt-2 ps-5 list-disc space-y-1 text-gray-600 dark:text-neutral-300">
+          <li>The page has been moved or deleted</li>
+          <li>The link is wrong or incomplete</li>
+        </ul>
+        <div class="mt-6 flex flex-wrap gap-2">
+          <button type="button" onclick="{{ go_back }}" class="{{ primary_btn }}">{{ back_icon | safe }}Go back</button>
+        </div>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+{% include "../course_feedback/list/prototype.html" %}
+</body>
+{% endblock body %}
