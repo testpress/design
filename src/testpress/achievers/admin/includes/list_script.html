@@ -1,0 +1,213 @@
+<script>
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+  function achieversAdmin() {
+    const data = achLoad();
+    const base = {
+      ...achCategoryForm(),
+      ...data,
+      examples: ["Aditya Rao", "Arjun Desai"].map((n) => ACH_ACHIEVERS.find((a) => a.name === n)),
+      selected: "all",
+      search: "",
+      status: "any",
+      visible: 12,
+      target: null,
+      dragId: null, dragCat: null, dropCat: null, orderBefore: "",
+      form: { title: "", description: "", dashboard: false, ...achButtonForm(null) },
+      errors: {},
+      state: { scene: data.scene },
+      groups: [{ key: "scene", name: "Achievers", states: [["first", "First visit"], ["many", "22 achievers"], ["long", "Over 100 achievers"], ["hidden", "Nothing published"]] }],
+
+      init() {
+        const c = new URLSearchParams(location.search).get("category");
+        if (c && (c === "none" || this.categories.some((x) => x.id === c))) this.selected = c;
+        this.$watch("selected", () => { this.visible = 12; this.showChip(); });
+        this.$watch("search", () => { this.visible = 12; });
+        this.$watch("status", () => { this.visible = 12; });
+        setTimeout(() => this.showChip(), 100);
+        const t = achTakeFlash();
+        if (t) setTimeout(() => { this.$dispatch("toast", t); this.reveal(t.id); }, 200);
+      },
+      // Phones: keep the chosen category in view in the row of chips.
+      showChip() {
+        this.$nextTick(() => {
+          const el = document.querySelector('nav[aria-label="Categories"] [aria-current="true"]');
+          if (el) el.parentElement.scrollTo({ left: el.offsetLeft - 16 });
+        });
+      },
+      // Back from the editor: show the achiever just saved, even if it is far down the list.
+      reveal(id) {
+        const i = this.shown.findIndex((a) => a.id === id);
+        if (i < 0) return;
+        this.visible = Math.max(this.visible, Math.ceil((i + 1) / 12) * 12);
+        this.$nextTick(() => { const el = document.querySelector('[data-achiever="' + id + '"]'); if (el) el.scrollIntoView({ block: "nearest" }); });
+      },
+      save() { achSave(this); },
+      toast(title, extra = {}) { this.$dispatch("toast", { title, variant: "success", duration: 5000, ...extra }); },
+      setState(key, value) { location.href = ACH_LIST_URL + "?state=" + value; },
+
+      // ---- Lists ----
+      groupOf(cat) { return this.achievers.filter((a) => a.category === cat).sort((x, y) => x.position - y.position); },
+      indexOf(a) { return this.groupOf(a.category).findIndex((x) => x.id === a.id); },
+      categoryName(id) { const c = this.categories.find((x) => x.id === id); return c ? c.name : ""; },
+      editUrl(a) { return ACH_EDIT_URL + "?id=" + a.id; },
+      pick(id) {
+        this.selected = id;
+        history.replaceState(null, "", id === "all" ? location.pathname : "?category=" + id);
+      },
+      clearFilters() {
+        this.search = "";
+        document.querySelector('[name="ach_status"]').closest("[x-data]").dispatchEvent(new CustomEvent("set-selected-values", { detail: "any" }));
+      },
+
+      // ---- Order: each category keeps its own; "All" is worked out from them ----
+      setOrder(cat, ids) {
+        this.achievers = this.achievers.map((a) => (a.category === cat ? { ...a, position: ids.indexOf(a.id) } : a));
+      },
+      moveTo(a, index) {
+        const ids = this.groupOf(a.category).map((x) => x.id).filter((id) => id !== a.id);
+        ids.splice(index, 0, a.id);
+        this.setOrder(a.category, ids);
+        this.visible = Math.max(this.visible, index + 1);
+        this.save();
+      },
+      startDrag(a, e) {
+        this.dragId = a.id;
+        this.orderBefore = this.groupOf(a.category).map((x) => x.id).join();
+        e.dataTransfer.effectAllowed = "move";
+      },
+      overCard(over) {
+        if (!this.dragId || this.dragId === over.id) return;
+        const a = this.achievers.find((x) => x.id === this.dragId);
+        if (a.category === over.category) this.moveTo(a, this.indexOf(over));
+      },
+      endDrag() {
+        const a = this.achievers.find((x) => x.id === this.dragId);
+        this.dragId = null;
+        this.dropCat = null;
+        if (a && this.orderBefore && this.groupOf(a.category).map((x) => x.id).join() !== this.orderBefore) this.toast("Order saved", { duration: 2000 });
+        this.orderBefore = "";
+      },
+
+      // ---- Categories ----
+      overCategory(id) {
+        if (this.dragId) { this.dropCat = id; return; }
+        if (this.dragCat && id !== "none" && id !== this.dragCat) this.placeCategory(this.dragCat, this.categories.findIndex((c) => c.id === id));
+      },
+      dropOn(id) {
+        const a = this.achievers.find((x) => x.id === this.dragId);
+        this.orderBefore = "";
+        this.dropCat = null;
+        if (a) this.moveToCategory(a, id === "none" ? null : id);
+      },
+      endCatDrag() { this.dragCat = null; this.save(); },
+      placeCategory(id, index) {
+        const list = this.categories.filter((c) => c.id !== id);
+        list.splice(index, 0, this.categories.find((c) => c.id === id));
+        this.categories = list;
+      },
+      moveCategory(index) { this.placeCategory(this.selected, index); this.save(); },
+      categorySaved(id, isNew) {
+        this.save();
+        if (isNew) this.pick(id);
+        this.toast(isNew ? "Category added" : "Category saved");
+      },
+      deleteCategory() {
+        const id = this.selected, name = this.categoryName(id);
+        let end = this.groupOf(null).length;
+        const moving = this.groupOf(id).map((a) => a.id);
+        this.achievers = this.achievers.map((a) => (a.category === id ? { ...a, category: null, position: end + moving.indexOf(a.id) } : a));
+        this.categories = this.categories.filter((c) => c.id !== id);
+        this.pick(moving.length && this.categories.length ? "none" : "all");
+        this.save();
+        this.toast(name + " deleted");
+      },
+      moveToCategory(a, cat) {
+        if (a.category === cat) return;
+        const from = a.category, end = this.groupOf(cat).length;
+        this.achievers = this.achievers.map((x) => (x.id === a.id ? { ...x, category: cat, position: end } : x));
+        this.setOrder(from, this.groupOf(from).map((x) => x.id));
+        this.save();
+        this.toast(a.name + " moved to " + (this.categoryName(cat) || "No category"));
+      },
+
+      // ---- One achiever ----
+      askMove(a) { this.target = a; this.$dispatch("open-modal-move-achiever"); },
+      askDelete(a) { this.target = a; this.$dispatch("open-modal-delete-achiever"); },
+      setPublished(a, on) {
+        const set = (value) => { this.achievers = this.achievers.map((x) => (x.id === a.id ? { ...x, published: value } : x)); this.save(); };
+        set(on);
+        this.toast(on ? a.name + " is on your website" : a.name + " is off your website", { actionLabel: "Undo", actionHandler: () => set(!on) });
+      },
+      deleteAchiever() {
+        const a = this.target;
+        this.achievers = this.achievers.filter((x) => x.id !== a.id);
+        this.setOrder(a.category, this.groupOf(a.category).map((x) => x.id));
+        this.save();
+        this.toast(a.name + " deleted");
+      },
+
+      // ---- Settings ----
+      openSettings() {
+        const s = this.settings;
+        this.form = { title: s.title, description: s.description, dashboard: s.dashboard, ...achButtonForm(s.cta) };
+        const product = this.form.product; // read now, as in openCategory()
+        this.$nextTick(() => achShowProduct("showcase", product));
+        this.errors = {};
+        this.$dispatch("open-drawer-ach-settings");
+      },
+      saveSettings() {
+        const f = this.form, errors = achButtonErrors(f);
+        if (!f.title.trim()) errors.title = "Enter a title";
+        this.errors = errors;
+        if (Object.keys(errors).length) return;
+        this.settings = { title: f.title.trim(), description: f.description.trim(), dashboard: f.dashboard, cta: achButtonValue(f) };
+        this.save();
+        this.$dispatch("close-drawer-ach-settings");
+        this.toast("Settings saved");
+      },
+      copyLink() {
+        if (navigator.clipboard) navigator.clipboard.writeText(location.origin + ACH_PUBLIC_URL).catch(() => {});
+        this.toast("Link copied", { duration: 2000 });
+      },
+    };
+
+    // Worked-out values. Added this way because spreading an object would freeze its getters.
+    return Object.defineProperties(base, Object.getOwnPropertyDescriptors({
+      get publishedCount() { return this.achievers.filter((a) => a.published).length; },
+      get countLine() {
+        const off = this.achievers.length - this.publishedCount;
+        return this.publishedCount + " published" + (off ? " · " + off + " not published" : "");
+      },
+      get category() { return this.categories.find((c) => c.id === this.selected) || null; },
+      get catIndex() { return this.categories.findIndex((c) => c.id === this.selected); },
+      get selectedName() { return this.selected === "all" ? "All achievers" : this.selected === "none" ? "No category" : this.categoryName(this.selected); },
+      get selectedNote() {
+        if (this.selected === "all") return this.categories.length ? "Visitors see one from each category in turn. Open a category to change its order." : "Drag to change the order visitors see.";
+        if (this.selected === "none") return "Visitors see these only under All.";
+        if (this.category && this.category.cta) return "Button: " + this.category.cta.text + ".";
+        return this.settings.cta ? "Button: " + this.settings.cta.text + " (same as All)." : "No button for this category.";
+      },
+      get filtering() { return !!this.search.trim() || this.status !== "any"; },
+      // With no categories, "All" is the one group there is, so it can be ordered directly.
+      get canDrag() { return !this.filtering && (this.selected !== "all" || !this.categories.length); },
+      get shown() {
+        const list = this.selected === "all" ? achCombined(this.achievers, this.categories) : this.groupOf(this.selected === "none" ? null : this.selected);
+        const q = this.search.trim().toLowerCase();
+        return list.filter((a) => (!q || (a.name + " " + a.subtitle).toLowerCase().includes(q))
+          && (this.status === "any" || (this.status === "video" ? a.video && a.video.status === "failed" : a.published === (this.status === "published"))));
+      },
+      get addUrl() { return ACH_EDIT_URL + (this.category ? "?category=" + this.category.id : ""); },
+      get deleteCategoryNote() {
+        const n = this.selected ? this.groupOf(this.selected).length : 0;
+        return n ? "Its " + plural(n, "achiever") + (n === 1 ? " isn’t deleted. It moves" : " aren’t deleted. They move") + " to No category." : "It has no achievers.";
+      },
+      get buttonNote() {
+        const own = this.categories.filter((c) => c.cta).map((c) => c.name);
+        if (!own.length) return "Visitors see it on every category, unless you give a category its own.";
+        const names = own.length > 1 ? own.slice(0, -1).join(", ") + " and " + own[own.length - 1] : own[0];
+        return names + (own.length > 1 ? " have their own buttons" : " has its own button") + ", so visitors see this one everywhere else.";
+      },
+    }));
+  }
+</script>

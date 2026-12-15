@@ -1,0 +1,199 @@
+---
+title: Achievers (admin)
+tags: testpress
+date: 2026-12-15
+---
+
+{% extends "layouts/admin_base.html" %}
+
+{% from "../../../ui-system/components/breadcrumbs.html" import breadcrumb %}
+{% from "../../../ui-system/components/button.html" import button %}
+{% from "../../../ui-system/components/card.html" import card %}
+{% from "../../../ui-system/components/input.html" import input %}
+{% from "../../../ui-system/components/select.html" import select %}
+{% from "../../../ui-system/components/dropdown.html" import dropdown %}
+{% from "../../../ui-system/components/modal.html" import modal %}
+{% from "../../../ui-system/components/alert.html" import alert %}
+{% from "../../../ui-system/components/empty-state.html" import empty_state %}
+{% from "../../../ui-system/components/toast.html" import toast_provider %}
+
+{% block body_class %}overflow-y-scroll min-h-screen bg-gray-100{% endblock body_class %}
+
+{% block content %}
+{# Achievers admin. Categories on the left (drag to order them, drop an achiever on one to move it), the chosen category's
+   achievers on the right as the cards visitors see (drag to order). Settings open in a drawer. #}
+<div x-data="achieversAdmin()" @modal-confirmed-delete-achiever.window="deleteAchiever()" @modal-confirmed-delete-category.window="deleteCategory()"
+     class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+
+  {# Under Settings, beside Banner Ads, in the live admin. #}
+  {{ breadcrumb({ items: [ { label: "Settings", href: "#" }, { label: "Achievers" } ], extra_classes: "mb-2" }) }}
+
+  <div class="flex flex-wrap justify-between items-center gap-4">
+    <div>
+      <h1 class="text-lg md:text-xl font-semibold text-gray-800">Achievers</h1>
+      <p x-show="achievers.length" x-cloak class="text-sm text-gray-500" x-text="countLine"></p>
+    </div>
+    <div x-show="achievers.length" x-cloak class="flex items-center gap-2">
+      <span x-show="publishedCount" class="hidden sm:inline-flex">{{ button(text="View page", variant="secondary", icon="external-link", href=("/testpress/achievers/" | url), extra_attrs='target="_blank"') }}</span>
+      {{ button(text="Settings", variant="secondary", icon="settings", extra_attrs='@click="openSettings()"') }}
+      {{ button(text="Add achiever", icon="plus", href="#", extra_attrs=':href="addUrl"') }}
+    </div>
+  </div>
+
+  {# ---------- First visit ---------- #}
+  <div x-show="!achievers.length" x-cloak class="mt-5">
+    {% call card(padding="p-5 sm:p-8") %}
+      <div class="grid lg:grid-cols-2 gap-6 lg:gap-10 items-center">
+        {# Centred, as the ui-system empty state. #}
+        <div class="py-4 flex flex-col items-center text-center">
+          <i data-lucide="trophy" stroke-width="1.25" class="shrink-0 size-14 text-gray-400"></i>
+          <h2 class="mt-4 text-xl font-semibold text-gray-800">Let your students’ results do the talking</h2>
+          <p class="mt-2 text-sm/6 text-gray-600 max-w-md">Show exam ranks, placements and success stories on your home page, and on an Achievers page you can share with parents.</p>
+          <div class="mt-6">
+            {{ button(text="Add your first achiever", icon="plus", href="#", extra_attrs=':href="addUrl"') }}
+          </div>
+        </div>
+        {# The real visitor card with sample students (with and without a photo): one card where two would be squeezed. #}
+        <div class="rounded-xl bg-gray-100 p-4 sm:p-5" inert aria-hidden="true">
+          <p class="text-sm font-medium text-gray-600">Example: how visitors see your achievers</p>
+          <div class="mt-3 grid md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-4">
+            <template x-for="(a, i) in examples" :key="a.id">
+              <div class="grid" :class="i && 'hidden md:grid lg:hidden xl:grid'">{% include "../includes/card.html" %}</div>
+            </template>
+          </div>
+        </div>
+      </div>
+    {% endcall %}
+  </div>
+
+  {# ---------- Achievers ---------- #}
+  <div x-show="achievers.length" x-cloak>
+    <div x-show="!publishedCount" class="mt-5">
+      {{ alert(variant="warning", style="left-accent", title="Visitors can’t see your showcase yet", description="It appears on your website once you publish an achiever.") }}
+    </div>
+
+    <div class="mt-5 grid lg:grid-cols-[15rem_minmax(0,1fr)] gap-5 lg:gap-8 items-start">
+
+      {# Categories: a list on desktop, a row to swipe on phones. #}
+      <nav aria-label="Categories" class="min-w-0 lg:sticky lg:top-6">
+        <div class="relative flex lg:flex-col gap-2 lg:gap-1 overflow-x-auto lg:overflow-visible -mx-4 px-4 sm:mx-0 sm:px-0 pb-1 lg:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {% set rail_item = "group shrink-0 lg:w-full flex items-center gap-x-2 py-2 px-3 rounded-full lg:rounded-lg border lg:border-transparent text-sm text-start whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition" %}
+          {% set rail_state = "selected === ID ? 'bg-white border-gray-300 font-medium text-gray-800 lg:shadow-sm' : 'border-gray-200 text-gray-600 hover:bg-gray-200/60'" %}
+          <button type="button" @click="pick('all')" :aria-current="selected === 'all'" class="{{ rail_item }}" :class="{{ rail_state | replace('ID', "'all'") }}">
+            <span class="lg:ps-1 grow">All</span><span class="text-xs text-gray-500" x-text="achievers.length"></span>
+          </button>
+          <template x-for="c in categories" :key="c.id">
+            <button type="button" @click="pick(c.id)" :aria-current="selected === c.id"
+                    draggable="true" @dragstart="dragCat = c.id; $event.dataTransfer.effectAllowed = 'move'" @dragend="endCatDrag()"
+                    @dragover.prevent="overCategory(c.id)" @dragleave="dropCat = null" @drop.prevent="dropOn(c.id)"
+                    class="{{ rail_item }}"
+                    :class="[{{ rail_state | replace('ID', 'c.id') }}, dropCat === c.id ? 'ring-2 ring-primary-500 bg-primary-50' : '', dragCat === c.id ? 'opacity-40' : '']">
+              <span class="lg:ps-1 grow truncate" x-text="c.name"></span>
+              {# The count gives way to the grip on hover. #}
+              <span class="text-xs text-gray-500 lg:group-hover:hidden" x-text="groupOf(c.id).length"></span>
+              <svg class="hidden lg:group-hover:block shrink-0 size-4 -me-1 text-gray-400 cursor-grab" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01"/></svg>
+            </button>
+          </template>
+          <button type="button" x-show="categories.length && groupOf(null).length" @click="pick('none')" :aria-current="selected === 'none'"
+                  @dragover.prevent="overCategory('none')" @dragleave="dropCat = null" @drop.prevent="dropOn('none')"
+                  class="{{ rail_item }}" :class="[{{ rail_state | replace('ID', "'none'") }}, dropCat === 'none' ? 'ring-2 ring-primary-500 bg-primary-50' : '']">
+            <span class="lg:ps-1 grow">No category</span><span class="text-xs text-gray-500" x-text="groupOf(null).length"></span>
+          </button>
+          <button type="button" @click="openCategory(null)" class="shrink-0 lg:w-full inline-flex items-center gap-x-1.5 py-2 px-3 lg:ps-4 rounded-full lg:rounded-lg text-sm font-medium text-primary-600 hover:text-primary-700 hover:bg-gray-200/60 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+            <i data-lucide="plus" class="size-4"></i>Add category
+          </button>
+        </div>
+      </nav>
+
+      <section class="min-w-0">
+        <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-x-1 min-h-8">
+              <h2 class="text-base font-semibold text-gray-800" x-text="selectedName"></h2>
+              <div x-show="category">
+                {% call dropdown(trigger="⋮", placement="bottom-start", width="w-48") %}
+                  {% set mi = "w-full flex items-center gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start focus:outline-none" %}
+                  <button type="button" role="menuitem" @click="openCategory(category); open = false" class="{{ mi }} text-gray-800 hover:bg-gray-100 focus:bg-gray-100"><i data-lucide="pencil" class="size-4 text-gray-500"></i>Edit category</button>
+                  <button type="button" role="menuitem" x-show="catIndex > 0" @click="moveCategory(catIndex - 1); open = false" class="{{ mi }} text-gray-800 hover:bg-gray-100 focus:bg-gray-100"><i data-lucide="arrow-up" class="size-4 text-gray-500"></i>Move earlier</button>
+                  <button type="button" role="menuitem" x-show="catIndex < categories.length - 1" @click="moveCategory(catIndex + 1); open = false" class="{{ mi }} text-gray-800 hover:bg-gray-100 focus:bg-gray-100"><i data-lucide="arrow-down" class="size-4 text-gray-500"></i>Move later</button>
+                  <button type="button" role="menuitem" @click="$dispatch('open-modal-delete-category'); open = false" class="{{ mi }} text-red-500 hover:bg-red-600/10 focus:bg-red-600/10"><i data-lucide="trash-2" class="size-4"></i>Delete category</button>
+                {% endcall %}
+              </div>
+            </div>
+            <p class="text-sm text-gray-500">
+              <span x-show="selected !== 'all' && canDrag && shown.length > 1" class="hidden lg:inline">Drag cards to reorder.</span>
+              <span x-text="selectedNote"></span>
+              <button type="button" x-show="category" @click="openCategory(category)" class="font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus-visible:underline" x-text="category && category.cta ? 'Change' : 'Set its own'"></button>
+            </p>
+          </div>
+          <div class="w-full sm:w-auto flex items-center gap-2">
+            <div class="grow sm:w-52">{{ input(name="ach_search", placeholder="Search by name", icon="search", x_model="search", extra_attrs='aria-label="Search achievers"') }}</div>
+            <div class="shrink-0 w-40">{{ select(name="ach_status", selected_value="any", x_model="status", options=[
+              { value: "any", label: "Any status" }, { value: "published", label: "Published" }, { value: "hidden", label: "Not published" }, { value: "video", label: "Video failed" }
+            ]) }}</div>
+          </div>
+        </div>
+
+        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          <template x-for="a in shown.slice(0, visible)" :key="a.id">
+            {% include "./includes/admin_card.html" %}
+          </template>
+        </div>
+
+        {# 12 at a time, as on the visitor page. Not numbered pages: a card can't be dragged to another page. #}
+        <div x-show="shown.length > visible" class="mt-6 flex flex-col items-center gap-y-2">
+          <p class="text-sm text-gray-500" x-text="'Showing ' + visible + ' of ' + shown.length"></p>
+          {{ button(text="Show more", variant="secondary", extra_attrs='@click="visible += 12"') }}
+        </div>
+
+        {# Nothing to show #}
+        <div x-show="!shown.length && filtering">
+          {{ empty_state(title="No achievers found", description="Try another name or status.", icon="search", compact=true, secondary_action_text="Clear filters", secondary_action_attrs='@click="clearFilters()"') }}
+        </div>
+        {% set empty_title %}No achievers in <span x-text="selectedName"></span> yet{% endset %}
+        <div x-show="!shown.length && !filtering">
+          {{ empty_state(title=empty_title | safe, description="Visitors see this category once it has a published achiever.", icon="trophy", compact=true, primary_action_text="Add achiever", primary_action_icon="plus", primary_action_href="#", primary_action_attrs=':href="addUrl"') }}
+        </div>
+      </section>
+    </div>
+  </div>
+
+  {% include "./includes/category_modal.html" %}
+  {% include "./includes/settings_drawer.html" %}
+
+  {# Change category (the same as dropping a card on one) #}
+  {% call modal(id="move-achiever", title="Change category", confirm_text="", show_cancel=false, size="sm") %}
+    <template x-if="target">
+      <div>
+        <p class="mb-3 text-sm text-gray-500"><span x-text="target.name"></span> goes to the end of the category you choose.</p>
+        <div class="flex flex-col gap-1">
+          <template x-for="c in [...categories, { id: null, name: 'No category' }]" :key="c.id || 'none'">
+            <button type="button" @click="moveToCategory(target, c.id); open = false" :disabled="c.id === target.category"
+                    class="w-full flex items-center justify-between py-2 px-3 rounded-lg text-sm text-start text-gray-800 hover:bg-gray-100 focus:outline-none focus:bg-gray-100 disabled:bg-gray-50 disabled:text-gray-500">
+              <span x-text="c.name"></span><span x-show="c.id === target.category" class="text-xs">Now here</span>
+            </button>
+          </template>
+        </div>
+      </div>
+    </template>
+  {% endcall %}
+
+  {% call modal(id="delete-achiever", title_x_text="'Delete ' + (target ? target.name : '') + '?'", variant="danger", confirm_text="Delete", size="sm") %}
+    <p class="text-sm text-gray-600" x-text="target && target.video ? 'Their story and video are removed from your website for good.' : 'Their story is removed from your website for good.'"></p>
+    <p x-show="target && target.published" class="mt-2 text-sm text-gray-600">To only hide it, unpublish it instead.</p>
+  {% endcall %}
+
+  {% call modal(id="delete-category", title_x_text="'Delete ' + selectedName + '?'", variant="danger", confirm_text="Delete category", size="sm") %}
+    <p class="text-sm text-gray-600" x-text="deleteCategoryNote"></p>
+  {% endcall %}
+
+  {% include "../includes/prototype.html" %}
+</div>
+{{ toast_provider() }}
+{% endblock content %}
+
+{% block script %}
+{% include "../../../ui-system/scripts/select_script.html" %}
+{% include "./includes/store.html" %}
+{% include "./includes/list_script.html" %}
+{% endblock script %}

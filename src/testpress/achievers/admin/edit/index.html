@@ -1,0 +1,200 @@
+---
+title: Add achiever
+tags: testpress
+date: 2026-12-15
+---
+
+{% extends "layouts/admin_base.html" %}
+
+{% from "../../../../ui-system/components/breadcrumbs.html" import breadcrumb %}
+{% from "../../../../ui-system/components/button.html" import button %}
+{% from "../../../../ui-system/components/card.html" import card %}
+{% from "../../../../ui-system/components/input.html" import input %}
+{% from "../../../../ui-system/components/textarea.html" import textarea %}
+{% from "../../../../ui-system/components/select.html" import select %}
+{% from "../../../../ui-system/components/upload.html" import upload %}
+{% from "../../../../ui-system/components/dropdown.html" import dropdown %}
+{% from "../../../../ui-system/components/modal.html" import modal %}
+{% from "../../../../ui-system/components/alert.html" import alert %}
+{% from "../../../../ui-system/components/toast.html" import toast_provider %}
+
+{% block body_class %}overflow-y-scroll min-h-screen bg-gray-100{% endblock body_class %}
+
+{% block content %}
+{# Add or edit one achiever (?id=). The form on the left; on the right the real visitor card, live, with the
+   publish buttons under it, so on a phone they follow the form. #}
+<div x-data="achieverEditor()" @modal-confirmed-delete-achiever.window="remove()" @beforeunload.window="if (dirty && !leaving) { $event.preventDefault(); $event.returnValue = ''; }"
+     @file-upload-changed.window="videoUploaded($event.detail)"
+     class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+
+  <div x-show="isNew">{{ breadcrumb({ items: [ { label: "Settings", href: "#" }, { label: "Achievers", href: "/testpress/achievers/admin/" | url }, { label: "Add achiever" } ] }) }}</div>
+  <div x-show="!isNew" x-cloak>{{ breadcrumb({ items: [ { label: "Settings", href: "#" }, { label: "Achievers", href: "/testpress/achievers/admin/" | url }, { label: "Edit achiever" } ] }) }}</div>
+
+  <div class="mt-2 flex items-center justify-between gap-4">
+    <h1 class="min-w-0 break-words text-lg md:text-xl font-semibold text-gray-800" x-text="isNew ? 'Add achiever' : original.name">Add achiever</h1>
+    <span x-show="!isNew" x-cloak class="inline-flex -my-1">
+      {{ dropdown(trigger="⋮", placement="bottom-end", width="medium", items=[
+        { label: "Delete achiever", icon: "trash-2", variant: "danger", x_on: '@click="$dispatch(\'open-modal-delete-achiever\'); open = false"' }
+      ]) }}
+    </span>
+  </div>
+
+  <div class="mt-5 grid lg:grid-cols-[minmax(0,1fr)_23rem] gap-5 lg:gap-8 items-start">
+
+    {# ---------- Form ---------- #}
+    <div class="min-w-0 space-y-5">
+      {% set student_actions %}{{ button(text="Choose from students", variant="secondary", size="sm", icon="user-search", extra_attrs='@click="studentSearch = \'\'; $dispatch(\'open-modal-choose-student\')"') }}{% endset %}
+      {% call card(title="Student", actions=student_actions) %}
+        <div class="space-y-5">
+          {# Preline "Project Form" logo upload group. #}
+          <div class="flex items-center gap-4 sm:gap-5">
+            <template x-if="draft.photo"><img :src="draft.photo" alt="" class="shrink-0 size-20 rounded-full object-cover"></template>
+            <template x-if="!draft.photo">
+              <span class="shrink-0 flex justify-center items-center size-20 border-2 border-dotted border-gray-300 text-gray-400 rounded-full">
+                <svg class="size-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              </span>
+            </template>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-x-2">
+                <input type="file" x-ref="photo" accept=".jpg,.jpeg,.png" class="hidden" @change="photoChosen($event)">
+                {{ button(text="<span x-text=\"draft.photo ? 'Change photo' : 'Upload photo'\"></span>", variant="secondary", size="sm", extra_attrs='@click="$refs.photo.click()"') }}
+                <span x-show="draft.photo">{{ button(text="Remove", variant="ghost", size="sm", extra_attrs='@click="draft.photo = null"') }}</span>
+              </div>
+              <p class="mt-1.5 text-xs" :class="errors.photo ? 'text-red-500' : 'text-gray-500'" x-text="errors.photo || 'JPG or PNG, up to 2 MB. Without one, we show their initials.'"></p>
+            </div>
+          </div>
+          {{ input(name="ach_name", label="Name", required=true, placeholder="e.g. Ananya Iyer", x_model="draft.name", x_error="errors.name", extra_attrs='maxlength="80" autocomplete="off" @input="errors.name = null"') }}
+          <div class="grid sm:grid-cols-2 gap-5">
+            {{ input(name="ach_subtitle", label="Line under the name", placeholder="e.g. CA Final, May 2026", x_model="draft.subtitle", extra_attrs='maxlength="80" autocomplete="off"') }}
+            <div data-category>
+              {{ select(label="Category", name="ach_category", placeholder="No category", x_options="categoryOptions", x_model="draft.category", label_action_text="Add new", label_action_url="#", label_action_attrs='@click.prevent="openCategory(null)"') }}
+            </div>
+          </div>
+        </div>
+      {% endcall %}
+
+      {% call card(title="Results") %}
+        <div class="flex flex-col items-stretch gap-4">
+          <template x-for="(h, i) in draft.highlights" :key="i">
+            <div>
+              <div class="flex items-end gap-3">
+                <div class="grow grid grid-cols-2 gap-3 sm:gap-5">
+                  <label class="block">
+                    <span class="block mb-2 text-sm font-medium text-gray-800">Result</span>
+                    <input type="text" maxlength="20" x-model="h.value" :placeholder="i ? '₹11 LPA' : 'AIR 12'" @input="errors['h' + i] = null" :aria-invalid="!!errors['h' + i]"
+                           :class="errors['h' + i] ? 'border-red-500' : 'border-gray-200'"
+                           class="py-2 sm:py-2.5 px-3 block w-full bg-white border rounded-lg sm:text-sm text-gray-800 placeholder:text-gray-500 focus:border-primary-700 focus:ring-primary-700">
+                  </label>
+                  <label class="block">
+                    <span class="block mb-2 text-sm font-medium text-gray-800">What it is</span>
+                    <input type="text" maxlength="30" x-model="h.label" :placeholder="i ? 'Package' : 'All India Rank'"
+                           class="py-2 sm:py-2.5 px-3 block w-full bg-white border border-gray-200 rounded-lg sm:text-sm text-gray-800 placeholder:text-gray-500 focus:border-primary-700 focus:ring-primary-700">
+                  </label>
+                </div>
+                <button type="button" x-show="draft.highlights.length > 1" @click="draft.highlights.splice(i, 1); errors.h0 = errors.h1 = null" aria-label="Remove this result"
+                        class="shrink-0 size-10 inline-flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 focus:outline-none focus:bg-gray-100">
+                  <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+              <p x-show="errors['h' + i]" x-text="errors['h' + i]" class="mt-1.5 text-xs text-red-500"></p>
+            </div>
+          </template>
+          <button type="button" x-show="draft.highlights.length < 2" @click="draft.highlights.push({ value: '', label: '' })"
+                  class="self-start inline-flex items-center gap-x-1.5 text-sm font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus-visible:underline">
+            <i data-lucide="plus" class="size-4"></i>Add a second result
+          </button>
+        </div>
+      {% endcall %}
+
+      {% call card(title="In their words") %}
+        {{ textarea(name="ach_words", rows="4", placeholder="What helped them, in their own words", x_model="draft.testimonial", extra_attrs='aria-label="In their words"') }}
+      {% endcall %}
+
+      {% call card(title="Video") %}
+        {# Nothing added: upload a file, or paste a link. #}
+        <div x-show="!draft.video || replacing">
+          {{ upload(name="ach_video", max_size="500MB", accepted_formats="mp4,mov,webm", dropzone_title="Drop the video here or", icon="video", help_text="MP4, MOV or WebM, up to 500 MB") }}
+          {# A valid link is added as soon as it is pasted. #}
+          <div x-show="!uploading" class="mt-5">
+            {{ input(name="ach_youtube", label="Or paste a YouTube link", placeholder="https://youtu.be/…", x_model="youtube", x_error="errors.youtube", extra_attrs='autocomplete="off" @input="$nextTick(() => addYoutube(true))" @keydown.enter.prevent="addYoutube()" @blur="addYoutube()"') }}
+          </div>
+          <button type="button" x-show="replacing && !uploading" @click="replacing = false; errors.youtube = null" class="mt-4 text-sm font-medium text-gray-600 hover:text-gray-800 focus:outline-none focus-visible:underline">Keep the current video</button>
+        </div>
+
+        {# One video added, whatever its state. #}
+        <template x-if="draft.video && !replacing">
+          <div>
+            <div class="flex items-center gap-4">
+              <div class="shrink-0 w-24 sm:w-36 aspect-video rounded-lg bg-gray-900 overflow-hidden flex items-center justify-center text-white">
+                <template x-if="draft.video.status === 'ready' && draft.video.type === 'youtube'"><img :src="'https://i.ytimg.com/vi/' + draft.video.id + '/mqdefault.jpg'" alt="" class="size-full object-cover"></template>
+                <template x-if="draft.video.status === 'ready' && draft.video.type === 'upload'"><video :src="draft.video.url" preload="metadata" muted playsinline class="size-full object-cover"></video></template>
+                <template x-if="draft.video.status === 'processing'"><svg class="size-5 animate-spin motion-reduce:animate-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg></template>
+                <template x-if="draft.video.status === 'failed'"><svg class="size-5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg></template>
+              </div>
+              <div class="min-w-0 grow">
+                <p class="text-sm font-medium text-gray-800 truncate" x-text="draft.video.type === 'youtube' ? 'YouTube video' : draft.video.name"></p>
+                <p class="mt-0.5 text-sm" :class="draft.video.status === 'failed' ? 'text-red-600' : 'text-gray-500'" x-text="videoNote"></p>
+                <div class="mt-2 flex items-center gap-x-4">
+                  <button type="button" @click="replacing = true" class="text-sm font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus-visible:underline">Replace</button>
+                  <button type="button" @click="draft.video = null" class="text-sm font-medium text-gray-600 hover:text-gray-800 focus:outline-none focus-visible:underline">Remove</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      {% endcall %}
+    </div>
+
+    {# ---------- What visitors see, and publishing ---------- #}
+    <div class="min-w-0 lg:sticky lg:top-6">
+      <h2 class="text-sm font-medium text-gray-800">What visitors see</h2>
+      <div class="mt-3">
+        <template x-for="a in (draft.name.trim() ? [preview] : [])" :key="'preview'">{% include "../../includes/card.html" %}</template>
+        <div x-show="!draft.name.trim()" class="py-10 px-6 flex flex-col items-center text-center bg-white border border-gray-200 rounded-xl">
+          <i data-lucide="contact" stroke-width="1.25" class="size-8 text-gray-400"></i>
+          <p class="mt-3 text-sm text-gray-500">Their card appears here once you add a name.</p>
+        </div>
+      </div>
+
+      <div class="mt-6 flex items-start gap-x-2 text-sm text-gray-600">
+        <i data-lucide="shield-check" class="shrink-0 size-4 mt-0.5 text-gray-500"></i>
+        <p>Before you publish, get the student’s permission to show their name, photo, results and words.</p>
+      </div>
+
+      <div class="mt-4 flex flex-col gap-2">
+        <template x-if="!original.published">
+          <div class="flex flex-col gap-2">
+            {{ button(text="Publish", extra_classes="w-full", extra_attrs='@click="save(true)" :disabled="uploading"') }}
+            {{ button(text="Save without publishing", variant="secondary", extra_classes="w-full", extra_attrs='@click="save(false)" :disabled="uploading || !dirty"') }}
+          </div>
+        </template>
+        <template x-if="original.published">
+          <div class="flex flex-col gap-2">
+            {{ button(text="Save changes", extra_classes="w-full", extra_attrs='@click="save(true)" :disabled="uploading || !dirty"') }}
+            {{ button(text="<span x-text=\"dirty ? 'Save and unpublish' : 'Unpublish'\"></span>", variant="secondary", extra_classes="w-full", extra_attrs='@click="save(false)" :disabled="uploading"') }}
+          </div>
+        </template>
+        <p x-show="uploading" x-cloak class="text-center text-sm text-gray-500">You can save once the video is uploaded.</p>
+      </div>
+    </div>
+  </div>
+
+  {% include "../includes/student_modal.html" %}
+  {% include "../includes/category_modal.html" %}
+  {% include "../../includes/story_modal.html" %}
+  {% call modal(id="delete-achiever", title_x_text="'Delete ' + original.name + '?'", variant="danger", confirm_text="Delete", size="sm") %}
+    <p class="text-sm text-gray-600" x-text="original.video ? 'Their story and video are removed for good.' : 'Their story is removed for good.'"></p>
+    <p x-show="original.published" class="mt-2 text-sm text-gray-600">To only hide it, unpublish it instead.</p>
+  {% endcall %}
+
+  {% include "../../includes/prototype.html" %}
+</div>
+{{ toast_provider() }}
+{% endblock content %}
+
+{% block script %}
+{% include "../../../../ui-system/scripts/select_script.html" %}
+{% include "../../../../ui-system/scripts/upload_script.html" %}
+{% include "../includes/store.html" %}
+{% include "../includes/editor_script.html" %}
+{% endblock script %}

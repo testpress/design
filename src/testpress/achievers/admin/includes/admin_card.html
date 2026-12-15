@@ -1,0 +1,61 @@
+{# One achiever as the admin sees it: the visitor card's face (../../includes/card.html) with a menu, and a last line that
+   speaks up only when something differs from "published and complete". The whole card opens the editor. Needs `a`. #}
+{% from "../../../../ui-system/components/dropdown.html" import dropdown %}
+{% macro item(label, icon, action, show="", danger=false) %}
+  <button type="button" role="menuitem" @click="{{ action }}; open = false" {% if show %}x-show="{{ show }}"{% endif %}
+          class="w-full flex items-center gap-x-3 py-1.5 px-2 rounded-lg text-[13px] text-start focus:outline-none {{ 'text-red-500 hover:bg-red-600/10 focus:bg-red-600/10' if danger else 'text-gray-800 hover:bg-gray-100 focus:bg-gray-100' }}">
+    <i data-lucide="{{ icon }}" class="shrink-0 size-4 {{ '' if danger else 'text-gray-500' }}"></i>{{ label }}
+  </button>
+{% endmacro %}
+<div :draggable="canDrag" :data-achiever="a.id" @dragstart="startDrag(a, $event)" @dragover.prevent="overCard(a)" @drop.prevent @dragend="endDrag()"
+     x-init="$nextTick(() => lucide.createIcons())"
+     :class="[dragId === a.id ? 'opacity-40' : '', canDrag ? 'cursor-grab active:cursor-grabbing' : '']"
+     class="group relative min-w-0 flex flex-col bg-white border border-gray-200 rounded-xl p-4 hover:border-gray-300 hover:shadow-sm focus-within:border-gray-300 transition">
+  <div class="flex items-center gap-x-3 pe-6">
+    <template x-if="a.photo">
+      <img draggable="false" class="shrink-0 rounded-full size-12 object-cover" :class="!a.published && 'grayscale opacity-60'" :src="a.photo" alt="">
+    </template>
+    <template x-if="!a.photo">
+      <span class="shrink-0 inline-flex items-center justify-center size-12 rounded-full text-sm font-semibold bg-gray-100 text-gray-800" x-text="achInitials(a.name)" aria-hidden="true"></span>
+    </template>
+    <div class="min-w-0">
+      <h3 class="text-sm font-semibold text-gray-800 truncate">
+        {# Stretched link: the card is one click target; the menu sits above it. #}
+        <a draggable="false" :href="editUrl(a)" class="focus:outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-primary-500" x-text="a.name"></a>
+      </h3>
+      <p x-show="a.subtitle" class="text-sm text-gray-500 truncate" x-text="a.subtitle"></p>
+    </div>
+  </div>
+
+  <div class="absolute top-3 end-2">
+    {% call dropdown(trigger="⋮", placement="bottom-end", width="w-56") %}
+      {{ item("Edit", "pencil", "location.href = editUrl(a)") }}
+      {{ item("Publish", "eye", "setPublished(a, true)", "!a.published") }}
+      {{ item("Unpublish", "eye-off", "setPublished(a, false)", "a.published") }}
+      {{ item("Move to first", "arrow-up-to-line", "moveTo(a, 0)", "canDrag && indexOf(a) > 0") }}
+      {{ item("Move earlier", "arrow-up", "moveTo(a, indexOf(a) - 1)", "canDrag && indexOf(a) > 0") }}
+      {{ item("Move later", "arrow-down", "moveTo(a, indexOf(a) + 1)", "canDrag && indexOf(a) < groupOf(a.category).length - 1") }}
+      {{ item("Change category", "folder-input", "askMove(a)", "categories.length") }}
+      {{ item("Delete", "trash-2", "askDelete(a)", "", true) }}
+    {% endcall %}
+  </div>
+
+  <div x-show="a.highlights.length" class="mt-4 flex gap-2">
+    <template x-for="(h, i) in a.highlights" :key="i">
+      <div class="flex-1 min-w-0 bg-gray-50 rounded-lg py-2 px-3">
+        <p class="text-base font-semibold text-gray-800 truncate" x-text="h.value"></p>
+        <p x-show="h.label" class="text-xs text-gray-500 truncate" x-text="h.label"></p>
+      </div>
+    </template>
+  </div>
+
+  <p x-show="a.testimonial" class="mt-3 text-sm italic text-gray-600 break-words line-clamp-2" x-text="'“' + a.testimonial + '”'"></p>
+
+  <div x-show="!a.published || a.video || (selected === 'all' && a.category)" class="mt-auto pt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+    <span x-show="!a.published" class="inline-flex items-center gap-x-1.5 font-medium text-gray-800"><i data-lucide="eye-off" class="size-3.5"></i>Not published</span>
+    <span x-show="selected === 'all' && a.category" x-text="categoryName(a.category)"></span>
+    <span x-show="a.video && a.video.status === 'ready'" class="inline-flex items-center gap-x-1.5"><i data-lucide="circle-play" class="size-3.5"></i>Video</span>
+    <span x-show="a.video && a.video.status === 'processing'" class="inline-flex items-center gap-x-1.5"><i data-lucide="loader-circle" class="size-3.5 animate-spin motion-reduce:animate-none"></i>Preparing video</span>
+    <span x-show="a.video && a.video.status === 'failed'" class="inline-flex items-center gap-x-1.5 font-medium text-red-600"><i data-lucide="circle-alert" class="size-3.5"></i>Video failed, replace it</span>
+  </div>
+</div>

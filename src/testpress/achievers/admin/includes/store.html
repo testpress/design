@@ -1,0 +1,144 @@
+{# Prototype data for the admin pages: the visitor page's sample data (../../includes/data.html) plus unpublished
+   achievers and unfinished videos. Kept in sessionStorage, so adding, ordering and publishing carry across pages.
+   Scenes: first (nothing added yet), many, long (over 100), hidden (nothing published). #}
+{% include "../../includes/data.html" %}
+<script>
+  const ACH_KEY = "achievers-admin";
+  const ACH_LIST_URL = "{{ '/testpress/achievers/admin/' | url }}";
+  const ACH_EDIT_URL = "{{ '/testpress/achievers/admin/edit/' | url }}";
+  const ACH_PUBLIC_URL = "{{ '/testpress/achievers/' | url }}";
+
+  // Prototype: the institute's products and students.
+  const ACH_PRODUCTS = [
+    { id: "all", name: "All products", note: "Your store page", url: "/products/" },
+    { id: "ca-foundation", name: "CA Foundation: Jun 2027 batch", note: "₹18,000", url: "/products/ca-foundation-jun-2027/" },
+    { id: "ca-inter", name: "CA Intermediate: both groups", note: "₹32,000", url: "/products/ca-intermediate/" },
+    { id: "ca-final", name: "CA Final: May 2027 batch", note: "₹36,000", url: "/products/ca-final-may-2027/" },
+    { id: "mocks", name: "CA Final mock test series", note: "₹4,500", url: "/products/ca-final-mocks/" },
+    { id: "placements", name: "Placement and interview programme", note: "₹9,000", url: "/products/placement-programme/" },
+  ];
+  const ACH_PRODUCT_OPTIONS = [{ value: "", label: "None", display_label: "Choose a product" }, ...ACH_PRODUCTS.map((p) => ({ value: p.id, label: p.name, description: p.note }))];
+  const ACH_STUDENTS = [
+    ["Aarav Nambiar", "1507003211169-0a1dd7228f2d"], ["Ananya Krishnan", "1534528741775-53994a69daeb"], ["Deepa Suresh", null], ["Gautham Menon", "1472099645785-5658abf4ff4e"],
+    ["Ishita Banerjee", "1580489944761-15a19d654956"], ["Lakshmi Pillai", null], ["Manoj Kumar", "1506794778202-cad84cf45f1d"], ["Nila Raj", "1544005313-94ddf0286df2"], ["Sameer Khan", null], ["Tara Joseph", "1531123897727-8f129e1688ce"],
+  ].map(([name, photo]) => ({ name, photo: photo && ACH_PHOTO(photo), email: name.toLowerCase().replace(" ", ".") + "@example.com" }));
+
+  function achScene(scene) {
+    const first = scene === "first";
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+    const achievers = first ? [] : copy(ACH_ACHIEVERS).map((a) => ({
+      ...a,
+      published: scene !== "hidden",
+      // ready | processing | failed. Visitors only ever see a ready video.
+      video: a.video ? { type: "upload", name: a.name.split(" ")[0].toLowerCase() + "-story.mp4", status: "ready", url: a.video } : null,
+    }));
+    if (!first) {
+      const of = (id) => achievers.find((a) => a.id === id);
+      of(5).video.status = "processing";
+      of(10).video.status = "failed";
+      achievers.push(
+        { id: 21, name: "Harini Krishnan", subtitle: "CA Final, Nov 2026", category: "ca-final", position: 5, photo: null, published: false,
+          highlights: [{ value: "AIR 9", label: "All India Rank" }], testimonial: "", video: null },
+        { id: 22, name: "Imran Sheikh", subtitle: "Tax Analyst, KPMG", category: "placements", position: 4, photo: null, published: false,
+          highlights: [{ value: "₹11 LPA", label: "Package" }], testimonial: "The placement cell stayed with me through four rounds.", video: null },
+      );
+    }
+    if (scene === "long") {
+      for (let round = 1; round <= 4; round++) {
+        ACH_ACHIEVERS.forEach((a) => achievers.push({ ...copy(a), id: 100 * round + a.id, position: 10 * round + a.position, published: true, video: null }));
+      }
+    }
+    return {
+      scene,
+      achievers,
+      categories: first ? [] : copy(ACH_CATEGORIES).map((c) => ({ ...c, cta: c.cta ? { text: c.cta.text, ...achDestination({ product: c.id }) } : null })),
+      settings: {
+        title: "Our Achievers",
+        description: first ? "" : ACH_SHOWCASE.description,
+        dashboard: false,
+        cta: first ? null : { text: "Explore our courses", ...achDestination({ product: "all" }) },
+      },
+    };
+  }
+
+  // ?state=first|many|hidden starts that scene; otherwise carry on from where the visit was.
+  function achLoad() {
+    const scene = new URLSearchParams(location.search).get("state");
+    if (scene) {
+      achSave(achScene(scene));
+      history.replaceState(null, "", location.pathname);
+    }
+    try { return JSON.parse(sessionStorage.getItem(ACH_KEY)) || achScene("first"); } catch (e) { return achScene("first"); }
+  }
+  function achSave({ scene, achievers, categories, settings }) {
+    sessionStorage.setItem(ACH_KEY, JSON.stringify({ scene, achievers, categories, settings }));
+  }
+
+  // A message for the next page (e.g. "Published" after the editor returns to the list).
+  function achFlash(toast) { sessionStorage.setItem(ACH_KEY + "-toast", JSON.stringify(toast)); }
+  function achTakeFlash() {
+    const t = sessionStorage.getItem(ACH_KEY + "-toast");
+    sessionStorage.removeItem(ACH_KEY + "-toast");
+    return t ? JSON.parse(t) : null;
+  }
+
+  // One achiever the way the visitor card and story popup expect it.
+  function achAsVisitor(a) {
+    const v = a.video && a.video.status === "ready" ? a.video : null;
+    return {
+      ...a,
+      highlights: a.highlights.filter((h) => h.value.trim()),
+      video: v && v.type === "upload" ? v.url : v ? "youtube" : null,
+      youtube: v && v.type === "youtube" ? v.id : null,
+    };
+  }
+
+  function achYoutubeId(url) {
+    const m = url.trim().match(/^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})(?:[?&#].*)?$/);
+    return m ? m[1] : null;
+  }
+
+  // ---- The optional button (includes/button_fields.html): text and destination go together, both or neither ----
+  const achDestination = ({ product, url }) => (product ? { product, url: ACH_PRODUCTS.find((p) => p.id === product).url } : { product: null, url });
+  const achButtonForm = (cta) => ({ text: cta ? cta.text : "", product: (cta && cta.product) || "", url: cta && !cta.product ? cta.url : "", useLink: !!cta && !cta.product });
+  function achButtonErrors(f) {
+    const text = f.text.trim(), url = f.url.trim(), dest = f.useLink ? url : f.product;
+    const e = {};
+    if (dest && !text) e.text = "Add the button text, or clear " + (f.useLink ? "the link" : "the product");
+    if (text && !dest) e.dest = f.useLink ? "Add a link, or clear the button text" : "Choose a product, or clear the button text";
+    else if (f.useLink && url && !/^https?:\/\/[^\s.]+\.\S+$/.test(url)) e.dest = "Enter the full link, starting with https://";
+    return e;
+  }
+  const achButtonValue = (f) => (f.text.trim() ? { text: f.text.trim(), ...achDestination(f.useLink ? { url: f.url.trim() } : { product: f.product }) } : null);
+  function achShowProduct(id, value) {
+    document.querySelector("#" + id + "_product [x-data]").dispatchEvent(new CustomEvent("set-selected-values", { detail: value }));
+  }
+
+  // Add / edit a category: shared by the list and the editor (includes/category_modal.html).
+  function achCategoryForm() {
+    return {
+      cat: { id: null, name: "", errors: {}, ...achButtonForm(null) },
+      openCategory(c) {
+        this.cat = { id: c ? c.id : null, name: c ? c.name : "", errors: {}, ...achButtonForm(c && c.cta) };
+        const product = this.cat.product; // read now: the select writes its old choice back before the next tick
+        this.$nextTick(() => achShowProduct("category", product));
+        this.$dispatch("open-modal-category");
+      },
+      saveCategory() {
+        const f = this.cat, name = f.name.trim();
+        const errors = achButtonErrors(f);
+        if (!name) errors.name = "Enter a category name";
+        else if (this.categories.some((c) => c.id !== f.id && c.name.toLowerCase() === name.toLowerCase())) errors.name = "You already have a category with this name";
+        this.cat.errors = errors;
+        if (Object.keys(errors).length) return;
+        const cta = achButtonValue(f);
+        const isNew = !f.id;
+        const id = f.id || "c" + Date.now();
+        if (isNew) this.categories = [...this.categories, { id, name, cta }];
+        else this.categories = this.categories.map((c) => (c.id === id ? { id, name, cta } : c));
+        this.$dispatch("close-modal-category");
+        this.categorySaved(id, isNew);
+      },
+    };
+  }
+</script>

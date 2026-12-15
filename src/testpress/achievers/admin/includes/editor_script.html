@@ -1,0 +1,152 @@
+<script>
+  function achieverEditor() {
+    const data = achLoad();
+    const params = new URLSearchParams(location.search);
+    const found = data.achievers.find((a) => String(a.id) === params.get("id"));
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+    const original = found || { id: null, name: "", subtitle: "", category: null, photo: null, highlights: [], testimonial: "", video: null, published: false };
+    // The form's copy: category is "" for none (what the select gives back), and there is always one result row to fill.
+    const toDraft = (a) => ({
+      name: a.name, subtitle: a.subtitle || "", category: a.category || "", photo: a.photo, testimonial: a.testimonial || "", video: copy(a.video),
+      highlights: a.highlights.length ? copy(a.highlights) : [{ value: "", label: "" }],
+    });
+    const draft = toDraft(original);
+    const asked = params.get("category");
+    if (!found && data.categories.some((c) => c.id === asked)) draft.category = asked;
+    const tidy = (d) => JSON.stringify({ ...d, highlights: d.highlights.filter((h) => h.value.trim() || h.label.trim()) });
+
+    const base = {
+      ...achCategoryForm(),
+      ...data,
+      original,
+      isNew: !found,
+      draft,
+      before: tidy(draft),
+      errors: {},
+      youtube: "",
+      uploading: false,
+      replacing: false,
+      leaving: false,
+      viewing: null,
+      studentSearch: "",
+      state: { page: !found ? "new" : found.video && found.video.status !== "ready" ? found.video.status : found.published ? "published" : "draft" },
+      groups: [{ key: "page", name: "Editor", states: [["new", "New achiever"], ["published", "Published"], ["draft", "Not published"], ["processing", "Video being prepared"], ["failed", "Video failed"]] }],
+
+      init() {
+        document.title = this.isNew ? "Add achiever" : "Edit " + original.name;
+        this.$nextTick(() => this.showCategory(this.before ? JSON.parse(this.before).category : ""));
+      },
+      setState(key, value) {
+        const id = { published: 1, draft: 21, processing: 5, failed: 10 }[value];
+        achSave(value === "new" ? this : achScene("many"));
+        this.leaving = true;
+        location.href = ACH_EDIT_URL + (id ? "?id=" + id : "");
+      },
+      view(a) { this.viewing = a; this.$dispatch("open-modal-achiever"); },
+
+      // ---- From a student account: copies the name and photo ----
+      chooseStudent(s) {
+        this.draft.name = s.name;
+        this.draft.photo = s.photo;
+        this.errors.name = this.errors.photo = null;
+      },
+
+      // ---- Category ----
+      showCategory(id) {
+        document.querySelector("[data-category] [x-data]").dispatchEvent(new CustomEvent("set-selected-values", { detail: id }));
+      },
+      categorySaved(id) {
+        achSave(this);
+        this.$nextTick(() => this.showCategory(id));
+      },
+
+      // ---- Photo and video ----
+      photoChosen(e) {
+        const file = e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        this.errors.photo = !/^image\/(png|jpeg)$/.test(file.type) ? "Choose a JPG or PNG photo" : file.size > 2 * 1024 * 1024 ? "This photo is over 2 MB. Choose a smaller one." : null;
+        if (this.errors.photo) return;
+        const reader = new FileReader();
+        reader.onload = () => { this.draft.photo = reader.result; };
+        reader.readAsDataURL(file);
+      },
+      videoUploaded({ name, files }) {
+        if (name !== "ach_video") return;
+        const f = files[0];
+        this.uploading = !!f && f.status === "uploading";
+        if (!f || f.status !== "success" || (this.draft.video && !this.replacing)) return;
+        // Uploaded; now it is prepared for playing. The prototype finishes after a few seconds with a sample video.
+        this.draft.video = { type: "upload", name: f.name, status: "processing", url: ACH_VIDEO };
+        this.replacing = false;
+        this.$dispatch("set-uploaded-file", { name: "ach_video", files: [] });
+        setTimeout(() => { if (this.draft.video && this.draft.video.name === f.name) this.draft.video.status = "ready"; }, 5000);
+      },
+      // typing: add it once the link is valid, but don't complain until they leave the field.
+      addYoutube(typing) {
+        const id = achYoutubeId(this.youtube);
+        if (!id) { this.errors.youtube = typing || !this.youtube.trim() ? null : "This isn’t a YouTube video link. Copy it from the video’s Share button."; return; }
+        this.draft.video = { type: "youtube", id, name: "", status: "ready" };
+        this.replacing = false;
+        this.youtube = "";
+        this.errors.youtube = null;
+      },
+
+      // ---- Save ----
+      save(publish) {
+        const d = this.draft, errors = {};
+        if (!d.name.trim()) errors.name = "Enter the student’s name";
+        d.highlights.forEach((h, i) => { if (h.label.trim() && !h.value.trim()) errors["h" + i] = "Enter the result, or clear what it is"; });
+        this.errors = errors;
+        if (Object.keys(errors).length) {
+          this.$nextTick(() => { const el = document.querySelector('[aria-invalid="true"]'); if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); } });
+          return;
+        }
+        const category = d.category || null;
+        const moved = this.isNew || category !== original.category;
+        const inGroup = this.achievers.filter((a) => a.category === category);
+        const saved = {
+          ...original,
+          id: this.isNew ? Math.max(0, ...this.achievers.map((a) => a.id)) + 1 : original.id,
+          name: d.name.trim(), subtitle: d.subtitle.trim(), testimonial: d.testimonial.trim(), photo: d.photo, video: copy(d.video), category,
+          highlights: d.highlights.filter((h) => h.value.trim()).map((h) => ({ value: h.value.trim(), label: h.label.trim() })),
+          // New, or moved to another category: last in that group.
+          position: moved ? Math.max(-1, ...inGroup.map((a) => a.position)) + 1 : original.position,
+          published: publish,
+        };
+        this.achievers = this.isNew ? [...this.achievers, saved] : this.achievers.map((a) => (a.id === saved.id ? saved : a));
+        this.leave(publish && !original.published ? saved.name + " is on your website"
+          : !publish && original.published ? saved.name + " is off your website" : saved.name + " saved", category, saved.id);
+      },
+      remove() {
+        this.achievers = this.achievers.filter((a) => a.id !== original.id);
+        this.leave(original.name + " deleted", original.category);
+      },
+      // Back to the list, on the category this achiever belongs to.
+      leave(title, category, id) {
+        if (this.scene === "first") this.scene = "many";
+        achSave(this);
+        achFlash({ title, variant: "success", id });
+        this.leaving = true;
+        location.href = ACH_LIST_URL + (category ? "?category=" + category : "");
+      },
+    };
+
+    return Object.defineProperties(base, Object.getOwnPropertyDescriptors({
+      get dirty() { return tidy(this.draft) !== this.before; },
+      get categoryOptions() { return [{ value: "", label: "No category" }, ...this.categories.map((c) => ({ value: c.id, label: c.name }))]; },
+      get students() {
+        const q = this.studentSearch.trim().toLowerCase();
+        return ACH_STUDENTS.filter((x) => !q || (x.name + " " + x.email).toLowerCase().includes(q));
+      },
+      get preview() { return achAsVisitor({ ...this.draft, name: this.draft.name.trim() }); },
+      get videoNote() {
+        const v = this.draft.video;
+        if (!v) return "";
+        if (v.status === "processing") return "Getting it ready to play. You can save and leave; visitors see the video when it’s ready.";
+        if (v.status === "failed") return "We couldn’t read this file. Visitors see the story without a video until you replace it.";
+        return v.type === "youtube" ? "Plays from YouTube" : "Ready to play";
+      },
+    }));
+  }
+</script>
