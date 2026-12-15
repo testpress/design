@@ -1,0 +1,193 @@
+<script>
+  // One entry per table row. `key` picks the situation the server is in.
+  const STEP = {
+    ready: (time, note) => ({ title: 'Server started', state: 'done', time, note }),
+    kept: (time, note) => ({ title: 'Server not deleted', state: 'warn', time, note }),
+    noTranscode: { title: 'Transcoding not needed', state: 'none' },
+  };
+
+  // '05:54' on the day the server started (or the next day, past midnight) as 'Aug 1, 5:54 AM'
+  function at(d, t) {
+    if (!t) return '';
+    const day = +d.start.match(/Aug (\d+)/)[1];
+    const [h, m] = t.split(':').map(Number);
+    const next = h < +(d.t1 || t).split(':')[0] ? 1 : 0;
+    return `Aug ${day + next}, ${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+
+  // What each situation means for the admin.
+  function situation(key, d) {
+    const ready = STEP.ready(d.start, 'Ready in 2 min');
+    const live = { title: 'Live', state: 'done', time: at(d, d.t1), note: 'For ' + d.streamed, log: [[d.t1, 'ON_PUBLISH event received'], [d.t2, 'Streaming ended'], [d.t2, 'Streaming stopped']] };
+    const waiting = [{ title: 'Transcode', state: 'none' }, { title: 'Delete server', state: 'none' }];
+    const base = { key, copies: [], noVideo: '', streamed: '', saved: '', onServer: '', warning: '' };
+
+    return Object.assign(base, {
+      notSaved: () => ({
+        status: 'Recording not saved', dot: 'bg-red-500',
+        verdict: { tone: 'risk', title: 'Don’t terminate yet. The recording is only on this server', reason: `Saving it to storage failed 3 times. Terminating now deletes the only copy of this ${d.streamed} stream.` },
+        actions: ['retry', 'terminate-anyway'],
+        warning: `The ${d.streamed} recording was never saved to storage. Once the server is gone, nobody can get it back.`,
+        steps: [ready, live,
+          { title: 'Saving the recording failed', state: 'failed', time: at(d, d.t3), note: 'The log files could not be downloaded from the server.', log: [[d.t2, 'Stored task server details'], [d.t2, 'Video downloaded.'], [d.t3, 'Converted video format'], [d.t3, 'Error in UploadLiveStreamRecordingTask: Failed to download logs: transmux_log.txt']] },
+          ...waiting],
+        copies: [{ label: 'Server copy', length: d.length }],
+        streamed: d.streamed, saved: 'No', onServer: d.size,
+      }),
+      tooShort: () => ({
+        status: 'Recording incomplete', dot: 'bg-red-500',
+        verdict: { tone: 'risk', title: `Don’t terminate yet. ${d.missing} of the recording is missing`, reason: `The stream ran for ${d.streamed}, but only ${d.savedFor} was saved. The rest may still be on this server.` },
+        actions: ['retry', 'terminate-anyway'],
+        warning: `Only ${d.savedFor} of ${d.streamed} was saved. Once the server is gone, the missing ${d.missing} can’t be recovered.`,
+        steps: [ready, live,
+          { title: 'Recording saved', state: 'done', time: at(d, d.t3), note: 'In 9 min', log: [[d.t2, 'Video downloaded.'], [d.t3, 'Log files uploaded to storage successfully.']] },
+          STEP.noTranscode,
+          { title: 'Server kept: saved video is too short', state: 'failed', time: at(d, d.t3), note: `Saved ${d.savedFor}, expected ${d.streamed}.`, log: [[d.t3, 'Duration mismatch error while verifying live stream server']] }],
+        copies: [{ label: 'Saved copy', length: d.savedLength }, { label: 'Server copy', length: d.length }],
+        streamed: d.streamed, saved: d.savedFor, onServer: `${d.streamed}, ${d.size}`,
+      }),
+      neverLive: () => ({
+        status: 'Never went live', dot: 'bg-teal-500',
+        verdict: { tone: 'safe', title: 'Safe to terminate. Nobody went live', reason: 'The server was started, but no video ever reached it. There is no recording to lose.' },
+        actions: ['terminate'],
+        warning: 'There is no recording on this server. This can’t be undone.',
+        steps: [Object.assign({}, ready, { log: [[d.t1, 'EC2 instance created'], [d.t1, 'Scheduled termination task created']] }), { title: 'Never went live', state: 'none' }, { title: 'Nothing to save', state: 'none' },
+          STEP.kept(at(d, d.due), 'It should have been deleted after 1 hour with no video.')],
+        noVideo: 'No video was received.',
+      }),
+      saved: () => ({
+        status: 'Recording saved', dot: 'bg-teal-500',
+        verdict: { tone: 'safe', title: 'Safe to terminate. The recording is saved', reason: `All ${d.streamed} is in storage and can be played. Only the server was left running.` },
+        actions: ['terminate'],
+        warning: 'The recording stays in storage. Only the server is deleted. This can’t be undone.',
+        steps: [ready, live,
+          { title: 'Recording saved', state: 'done', time: at(d, d.t3), note: 'In 6 min', log: [[d.t2, 'Video downloaded.'], [d.t3, 'Converted video format'], [d.t3, 'UploadLiveStreamRecordingTask Completed']] },
+          STEP.noTranscode,
+          STEP.kept(at(d, d.t3), 'AWS didn’t answer the automatic delete.')],
+        copies: [{ label: 'Saved copy', length: d.length }],
+        streamed: d.streamed, saved: `${d.streamed}, ${d.size}`,
+      }),
+      live: () => ({
+        status: 'Still live', dot: 'bg-blue-500',
+        verdict: { tone: 'live', title: 'Don’t terminate. This stream is live right now', reason: 'Video is still coming in and people may be watching. You can terminate the server after the stream ends.' },
+        actions: ['stream'],
+        steps: [ready,
+          { title: 'Live now', state: 'running', time: at(d, d.t1), note: `For ${d.streamed}. Streams should stop after 8 hrs 30 min.`, log: [[d.t1, 'ON_PUBLISH event received'], [d.t1, 'Scheduled auto-stop in 510 minutes (server disk limit)']] },
+          { title: 'Save the recording', state: 'none' }, ...waiting],
+        copies: [{ label: 'Live', length: 'LIVE' }],
+        streamed: d.streamed + ' so far', onServer: d.size + ' so far',
+      }),
+      saving: () => ({
+        status: 'Saving recording', dot: 'bg-blue-500',
+        verdict: { tone: 'wait', title: 'Wait. The recording is being saved', reason: 'This usually takes about 10 minutes. The server is deleted automatically after that.' },
+        actions: [],
+        steps: [ready, live,
+          { title: 'Saving the recording', state: 'running', time: 'Just now', log: [[d.t3, 'Stored task server details'], [d.t3, 'Video downloaded.']] },
+          ...waiting],
+        copies: [{ label: 'Server copy', length: d.length }],
+        streamed: d.streamed, saved: 'Not yet', onServer: d.size,
+      }),
+      unknown: () => ({
+        status: 'Check server', dot: 'bg-yellow-500',
+        verdict: { tone: 'check', title: 'Check the server first. We can’t tell if it has a recording', reason: 'No logs or file size came back from this server. Look for a recording in the SRS console before you terminate.' },
+        actions: ['srs', 'terminate-anyway'],
+        warning: 'There may be a recording on this server. Once the server is gone, nobody can get it back.',
+        steps: [],
+        noVideo: 'No recording in storage. There may be one on the server.',
+      }),
+    }[key]());
+  }
+
+  const ROWS = [
+    ['strm_8f7a2c91', 'Organic Chemistry Revision', 'Acme Corp', 'notSaved', 28, { start: 'Aug 1, 4:10 AM', t1: '04:12', t2: '05:54', t3: '06:08', streamed: '1 hr 42 min', length: '1:42:10', size: '3.8 GB' }],
+    ['strm_3d4b1a77', 'Weekend Town Hall', 'TechNova Solutions', 'live', 22, { start: 'Aug 1, 12:05 PM', t1: '12:07', streamed: '22 hrs', size: '41 GB' }],
+    ['strm_c9e2b6a1', 'Product Launch Q3', 'CloudMatrix', 'tooShort', 18, { start: 'Aug 1, 1:50 PM', t1: '13:52', t2: '15:34', t3: '15:43', streamed: '1 hr 42 min', length: '1:42:06', savedFor: '1 hr 23 min', savedLength: '1:23:04', missing: '19 min', size: '3.6 GB' }],
+    ['strm_e4f5a6b7', 'Test stream', 'DataSprint', 'neverLive', 16, { start: 'Aug 1, 5:00 PM', t1: '17:00', due: '18:00' }],
+    ['strm_a1b2c3d4', 'Evening Yoga Live', 'Innovatech Labs', 'saved', 12, { start: 'Aug 1, 8:50 PM', t1: '20:52', t2: '21:50', t3: '21:56', streamed: '58 min', length: '58:21', size: '1.9 GB' }],
+    ['strm_9a8b7c6d', 'Investor Update', 'Acme Corp', 'unknown', 10, { start: 'Aug 1, 11:15 PM' }],
+    ['strm_4d3c2b1a', 'Midnight Coding Session', 'CloudMatrix', 'saving', 9, { start: 'Aug 1, 11:20 PM', t1: '23:22', t2: '00:54', t3: '09:56', streamed: '1 hr 32 min', length: '1:32:40', size: '3.1 GB' }],
+    ['strm_7e8f9a0b', 'Untitled live stream', 'TechNova Solutions', 'neverLive', 7, { start: 'Aug 2, 2:00 AM', t1: '02:00', due: '03:00' }],
+    ['strm_1a2b3c4d', 'Morning Briefing', 'DataSprint', 'saved', 6, { start: 'Aug 2, 3:15 AM', t1: '03:17', t2: '03:54', t3: '04:00', streamed: '37 min', length: '37:12', size: '1.1 GB' }],
+    ['strm_5f6e7d8c', 'Physics Mock Test Review', 'Innovatech Labs', 'notSaved', 4, { start: 'Aug 2, 4:30 AM', t1: '04:32', t2: '05:47', t3: '06:01', streamed: '1 hr 15 min', length: '1:15:02', size: '2.7 GB' }],
+  ];
+
+  function orphanServers() {
+    const streams = {};
+    ROWS.forEach(([id, name, org, key, hours, d], i) => {
+      d.hours = hours;
+      streams[id] = Object.assign({ id, name, org, hours, d, cost: '42.50', server: 'i-0a1b2c3d4e5f67' + (890 + i), ip: '3.110.167.' + (113 + i) }, situation(key, d));
+    });
+    return {
+      streams, s: streams[ROWS[0][0]],
+      loading: false, busy: false, error: '', typed: '', confirming: false, playing: false, copy_i: 0, copied: '', failedOnce: {},
+      get risky() { return this.s.actions.includes('terminate-anyway'); },
+      init() {
+        // Esc closes only the confirmation when it is open.
+        window.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape' || !this.confirming) return;
+          e.stopImmediatePropagation();
+          this.$dispatch('close-modal-terminate');
+          this.confirming = false;
+        }, true);
+        // Share one situation: ?stream=strm_8f7a2c91
+        const id = new URLSearchParams(location.search).get('stream');
+        if (this.streams[id]) setTimeout(() => this.show(id), 100);
+      },
+      show(id) {
+        this.s = this.streams[id];
+        this.error = ''; this.playing = false; this.copy_i = 0; this.busy = false;
+        this.loading = true;
+        this.$dispatch('open-modal-server-details');
+        setTimeout(() => this.loading = false, 400);
+      },
+      copy(value) {
+        if (navigator.clipboard) navigator.clipboard.writeText(value).catch(() => {});
+        this.copied = value;
+        setTimeout(() => this.copied = '', 1500);
+      },
+      retryUpload() {
+        const s = this.s;
+        this.copy_i = 0; this.playing = false;
+        Object.assign(s, situation('saving', s.d));
+        setTimeout(() => {
+          Object.assign(s, situation('saved', s.d));
+          s.steps.find(x => x.title === 'Recording saved').time = 'Aug 2, 10:04 AM';
+          this.finish(s, 'Recording saved and server deleted', `All ${s.d.streamed} is in storage. The server was deleted automatically.`);
+        }, 4000);
+      },
+      askTerminate() {
+        this.typed = ''; this.error = ''; this.confirming = true;
+        this.$dispatch('open-modal-terminate');
+      },
+      terminate() {
+        const s = this.s;
+        this.confirming = false; this.busy = true;
+        setTimeout(() => {
+          if (this.s === s) this.busy = false;
+          // Evening Yoga Live shows a failed first attempt.
+          if (s.id === 'strm_a1b2c3d4' && !this.failedOnce[s.id]) {
+            this.failedOnce[s.id] = true;
+            this.error = 'AWS didn’t respond, so the server may still be running. Try again.';
+            return;
+          }
+          const lost = { notSaved: 'The recording was not saved.', tooShort: 'Only part of the recording was saved.' }[s.key] || '';
+          this.finish(s, 'Server terminated', `By Hari on Aug 2, 2026 at 10:04 AM. ${lost}`);
+        }, 1200);
+      },
+      finish(s, title, reason) {
+        const auto = title !== 'Server terminated';
+        s.verdict = { tone: 'done', title, reason };
+        s.actions = [];
+        s.status = auto ? 'Deleted' : 'Terminated'; s.dot = 'bg-gray-300';
+        // Without the server its copy is gone; only the saved one can be played.
+        s.copies = s.copies.filter(c => c.label === 'Saved copy');
+        if (!s.copies.length) s.noVideo = 'No recording.';
+        s.onServer = '';
+        const steps = s.steps.filter(x => x.state !== 'none' || x.title === 'Never went live' || x.title === 'Nothing to save' || x === STEP.noTranscode);
+        if (auto) steps.pop();
+        s.steps = [...steps, { title: auto ? 'Server deleted' : 'Server terminated by Hari', state: 'done', time: 'Aug 2, 10:04 AM' }];
+        this.copy_i = 0;
+      },
+    };
+  }
+</script>
