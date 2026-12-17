@@ -1,0 +1,136 @@
+<script>
+  document.addEventListener('alpine:init', () => {
+    const TOTAL = 52;
+    const SAMPLE = [12, 40];
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (s) => {
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+      return (h ? h + ':' + pad(m) : m) + ':' + pad(s % 60);
+    };
+    const words = (s) => {
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+      const unit = (n, w) => (n ? `${n} ${w}${n === 1 ? '' : 's'}` : '');
+      return [unit(h, 'hour'), unit(m, 'min'), unit(sec, 'sec')].filter(Boolean).join(' ') || '0 secs';
+    };
+
+    // One trim per video. Status names follow the trim API: pending/processing, completed, failed, reverted.
+    Alpine.store('trim', {
+      total: TOTAL,
+      src: '/img/tpstreams/trim-sample.webm',
+      status: 'none',
+      applied: null,   // [start, end] viewers see now; null = full video
+      requested: null, // range of the job that is running or failed
+      shield: 'shielded',
+      timer: null,
+      tipNew: false,   // live product: remember this per user, so it stays closed on every device
+      init() {
+        // Prototype only: the local server can't seek inside a video file, so load it whole
+        fetch(this.src).then((r) => r.blob()).then((b) => { this.src = URL.createObjectURL(b); });
+        this.shield = window.protoGet('shield');
+        this.show(window.protoGet('trim'));
+        let seen = false;
+        try { seen = localStorage.getItem('trim-tip-seen') === '1'; } catch (e) {}
+        if (seen) window.protoSet('tip', 'seen');
+        this.tipNew = window.protoGet('tip') === 'new';
+        window.addEventListener('asset-shield-proto', (e) => {
+          if (e.detail.key === 'shield') this.shield = e.detail.id;
+          if (e.detail.key === 'trim') this.show(e.detail.id);
+          if (e.detail.key === 'tip') this.setTip(e.detail.id);
+        });
+        window.addEventListener('proto-sync', (e) => { if (e.detail.key === 'shield') this.shield = e.detail.id; });
+      },
+      show(status) {
+        clearTimeout(this.timer);
+        this.status = status;
+        this.applied = ['trimmed', 'restoring'].includes(status) ? SAMPLE : null;
+        this.requested = ['trimming', 'failed'].includes(status) ? SAMPLE : null;
+      },
+      setTip(id) {
+        this.tipNew = id === 'new';
+        try { localStorage.setItem('trim-tip-seen', this.tipNew ? '0' : '1'); } catch (e) {}
+      },
+      tipSeen() {
+        if (!this.tipNew) return;
+        this.setTip('seen');
+        window.protoSet('tip', 'seen');
+      },
+      get tipOn() { return this.tipNew && this.canTrim && this.status === 'none'; },
+      go(status) { this.status = status; window.protoSet('trim', status); },
+      get busy() { return ['trimming', 'restoring'].includes(this.status); },
+      get isProtected() { return ['shielded', 'shielding'].includes(this.shield); },
+      get canTrim() { return !this.busy && !this.isProtected; },
+      get busyText() {
+        return this.status === 'restoring'
+          ? 'Restoring the full video. Viewers see the trimmed video until it’s done.'
+          : `Trimming the video. Viewers see the ${this.applied ? 'last trim' : 'full video'} until it’s done.`;
+      },
+      get lengthLabel() {
+        const s = this.applied ? this.applied[1] - this.applied[0] : TOTAL;
+        return `${words(s)} (${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)})`;
+      },
+      get previewSrc() { return this.src + (this.applied ? `#t=${this.applied.join(',')}` : ''); },
+      save(range) {
+        this.requested = range;
+        this.go('trimming');
+        this.timer = setTimeout(() => { this.applied = this.requested; this.go('trimmed'); }, 4000);
+      },
+      retry() { this.save(this.requested); },
+      restore() {
+        this.go('restoring');
+        this.timer = setTimeout(() => { this.applied = null; this.go('none'); }, 4000);
+      },
+    });
+
+    Alpine.data('trimEditor', () => ({
+      total: TOTAL, from: 0, to: TOTAL, now: 0, drag: '', playing: false, muted: false, width: 0, fmt, words,
+      init() {
+        this.$watch('open', (open) => (open ? this.start() : this.$refs.video.pause()));
+        new ResizeObserver(() => { this.width = this.$refs.strip.clientWidth; }).observe(this.$refs.strip);
+      },
+      start() {
+        [this.from, this.to] = Alpine.store('trim').applied || [0, TOTAL];
+        this.seek(this.from);
+      },
+      get frames() {
+        const n = Math.max(1, Math.round(this.width / 100));
+        return Array.from({ length: n }, (_, i) => ({ i, pos: (Math.floor(((i + 0.5) / n) * TOTAL) / (TOTAL - 1)) * 100 }));
+      },
+      get changed() {
+        const [a, b] = Alpine.store('trim').applied || [0, TOTAL];
+        return (this.from !== a || this.to !== b) && !(this.from === 0 && this.to === TOTAL);
+      },
+      pct(t) { return (t / TOTAL) * 100; },
+      timeAt(e) {
+        const r = this.$refs.strip.getBoundingClientRect();
+        return Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * TOTAL);
+      },
+      seek(t) { this.now = t; this.$refs.video.currentTime = t; },
+      seekTo(e) { this.seek(this.timeAt(e)); },
+      // Start and end stay at least 1 second apart and inside the video, so no wrong range can be saved
+      set(which, t) {
+        this.$refs.video.pause();
+        this[which] = which === 'from' ? Math.min(Math.max(0, t), this.to - 1) : Math.max(Math.min(TOTAL, t), this.from + 1);
+        this.seek(this[which]);
+      },
+      type(which, el) {
+        const parts = el.value.trim().split(':');
+        if (parts.length <= 3 && parts.every((p) => /^\d+$/.test(p))) this.set(which, parts.reduce((a, p) => a * 60 + Number(p), 0));
+        el.value = fmt(this[which]);
+      },
+      toggle() {
+        const v = this.$refs.video;
+        if (!v.paused) return v.pause();
+        if (this.now < this.from || this.now >= this.to - 0.1) this.seek(this.from);
+        v.play();
+      },
+      tick() { if (this.playing) this.now = Math.min(this.$refs.video.currentTime, this.to); },
+      loop() {
+        if (!this.playing) return;
+        this.tick();
+        if (this.$refs.video.currentTime >= this.to) return this.$refs.video.pause();
+        requestAnimationFrame(() => this.loop());
+      },
+      save() { Alpine.store('trim').save([this.from, this.to]); },
+    }));
+  });
+</script>
