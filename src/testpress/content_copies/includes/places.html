@@ -1,0 +1,77 @@
+{% from "../../../ui-system/components/button.html" import button %}
+{# Right: every place the picked content is used. Tick places, then delete. #}
+{% set check = "shrink-0 size-4 border-gray-300 rounded-sm text-primary-600 focus:ring-0 focus:ring-offset-0 checked:bg-primary-600 checked:border-primary-600 dark:bg-neutral-800 dark:border-neutral-600 dark:checked:bg-primary-500 dark:checked:border-primary-500" %}
+<div class="lg:flex lg:flex-col flex-1 min-w-0" :class="!mobileOpen && 'hidden lg:flex'">
+  <template x-if="current">
+    <div class="lg:contents" x-data="{ get c() { return content; } }">
+
+      {# The content itself #}
+      <div class="p-4 sm:px-6 sm:pt-5 pb-4">
+        <button type="button" @click="mobileOpen = false" class="lg:hidden -ms-1 mb-3 inline-flex items-center gap-x-1 text-sm text-gray-600 dark:text-neutral-300">
+          <span class="[&>svg]:size-4" x-html="icons.back"></span>All content
+        </button>
+        <div class="flex items-start gap-x-4">
+          {% set thumb_size = "w-28 h-[3.9375rem] sm:w-36 sm:h-[5.0625rem]" %}
+          {% include "./thumb.html" %}
+          <div class="min-w-0 flex-1">
+            <h2 class="text-base font-semibold text-gray-800 dark:text-neutral-200" x-text="c.title"></h2>
+            <p class="mt-0.5 text-[13px] text-gray-500 dark:text-neutral-400" x-text="c.length + ' · Added ' + date(c.created) + ' by ' + c.by"></p>
+            <p x-show="c.mb" class="mt-1 text-[13px] text-gray-500 dark:text-neutral-400">
+              <span class="font-medium text-gray-800 dark:text-neutral-200" x-text="size(c.mb) + ' of storage'"></span><span x-show="c.places.length > 1" x-text="', shared by all ' + c.places.length + ' places'"></span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {# Select row #}
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 sm:px-6 pb-2">
+        <label class="inline-flex items-center gap-x-3 cursor-pointer text-sm font-medium text-gray-800 dark:text-neutral-200">
+          <input type="checkbox" class="{{ check }}" aria-label="Select all places shown"
+                 x-effect="$el.checked = visible.length > 0 && picked.length === visible.length; $el.indeterminate = picked.length > 0 && picked.length < visible.length"
+                 @change="selected = $event.target.checked ? visible.map(p => p.id) : []">
+          <span x-text="visible.length === c.places.length ? 'Used in ' + placeCount(c) : visible.length + ' of ' + placeCount(c) + ' match your filters'"></span>
+        </label>
+        <button type="button" x-show="unused.length > 0 && unused.length < visible.length" @click="selected = unused.map(p => p.id)"
+                class="ms-7 sm:ms-0 text-[13px] font-medium text-primary-600 hover:underline dark:text-primary-500" x-text="'Select ' + unused.length + ' that no student has ' + verbs[c.kind]"></button>
+      </div>
+
+      {# Places #}
+      <div class="lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-1 sm:px-3 pb-3" x-ref="places">
+        <template x-for="p in visible" :key="p.id">
+          <label class="group flex items-start gap-x-3 px-3 py-2.5 rounded-lg cursor-pointer"
+                 :class="selected.includes(p.id) ? 'bg-gray-50 dark:bg-neutral-700/50' : 'hover:bg-gray-50 dark:hover:bg-neutral-700/50'">
+            <input type="checkbox" :value="p.id" x-model="selected" class="mt-0.5 {{ check }}" :aria-label="'Select ' + p.course + ', ' + p.chapter">
+            <span class="min-w-0 flex-1">
+              <span class="flex flex-wrap items-baseline gap-x-2">
+                <span class="text-sm font-medium text-gray-800 dark:text-neutral-200" x-text="p.course"></span>
+                <span x-show="p.original" class="text-xs text-gray-500 dark:text-neutral-400">Original</span>
+              </span>
+              <span class="block mt-0.5 text-[13px] text-gray-600 dark:text-neutral-300" x-text="p.chapter"></span>
+              <span x-show="p.name" class="block mt-0.5 text-[13px] text-gray-500 dark:text-neutral-400" x-text="'Named “' + p.name + '” here'"></span>
+              <span class="sm:hidden block mt-0.5 text-[13px] text-gray-500 dark:text-neutral-400" x-text="use(p) + ' · Added ' + date(p.added)"></span>
+            </span>
+            <span class="hidden sm:block shrink-0 text-end text-[13px]">
+              <span class="block" :class="p.students ? 'text-gray-800 dark:text-neutral-200' : 'text-gray-500 dark:text-neutral-400'" x-text="use(p)"></span>
+              <span class="block mt-0.5 text-gray-500 dark:text-neutral-400" x-text="'Added ' + date(p.added)"></span>
+            </span>
+            <a href="{{ '/content_detail_page/video/' | url }}" target="_blank" @click.stop :aria-label="'Open in ' + p.course" title="Open in course"
+               class="inline-flex shrink-0 justify-center items-center size-8 -my-1 rounded-full text-gray-400 hover:text-gray-800 hover:bg-gray-200 focus:outline-none focus:bg-gray-200 dark:text-neutral-500 dark:hover:text-neutral-200 dark:hover:bg-neutral-600 [&>svg]:size-4" x-html="icons.open"></a>
+          </label>
+        </template>
+        <button type="button" x-show="visible.length < c.places.length" @click="clearFilters()" class="ms-3 mt-2 text-[13px] font-medium text-primary-600 hover:underline dark:text-primary-500" x-text="'Show all ' + placeCount(c)"></button>
+      </div>
+
+      {# What deleting will do, before they press it #}
+      <div x-show="picked.length > 0" class="sticky bottom-0 lg:static flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 sm:px-6 py-3.5 bg-white rounded-b-xl border-t border-gray-200 dark:bg-neutral-800 dark:border-neutral-700">
+        <div class="min-w-0 text-sm">
+          <p class="font-medium text-gray-800 dark:text-neutral-200">
+            <span x-text="picked.length + ' selected'"></span>
+            <button type="button" @click="selected = []" class="ms-2 font-normal text-gray-500 hover:text-gray-800 hover:underline dark:text-neutral-400 dark:hover:text-neutral-200">Clear</button>
+          </p>
+          <p class="mt-0.5 text-[13px] text-gray-600 dark:text-neutral-300" x-text="barLine"></p>
+        </div>
+        {{ button(text="Delete", variant="danger", extra_attrs="@click=\"$dispatch('open-modal-delete-places')\"") }}
+      </div>
+    </div>
+  </template>
+</div>
