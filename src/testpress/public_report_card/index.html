@@ -9,6 +9,7 @@ permalink: /testpress/public_report_card/
 {% from "../../ui-system/components/select.html" import select %}
 {% from "../../ui-system/components/modal.html" import modal %}
 {% from "../../ui-system/components/button.html" import button %}
+{% from "../../ui-system/components/empty-state.html" import empty_state %}
 
 {# Public student report card that parents open from a link (live: /report_card/<uuid>/).
    Basecamp to-do 10620141397, hub UI doc "Public student report card testpress".
@@ -216,6 +217,8 @@ permalink: /testpress/public_report_card/
        // An exam's percentage: from the scaled score when the exam uses one, else from marks
        ep(e) { return e.scaled ? this.p(e.scaled.score, e.scaled.total) : this.p(e.marks, e.total) },
        em(e) { return e.scaled ? e.scaled.score + '/' + e.scaled.total : e.marks + '/' + e.total },
+       // Nothing at all in the picked dates: the card shows one empty state instead of zeros and dashes
+       get isEmpty() { return !this.exams.length && !this.classes.length && !this.videos.filter(x => x.w > 0).length },
        get avg() { const e = this.exams; return e.length ? Math.round(e.reduce((a, x) => a + this.ep(x), 0) / e.length) + '%' : '–' },
        courseName(k) { return window.RC_COURSES[k].label },
        get c() { return window.RC_COURSES[this.s === 'one' ? 'neet' : (this.course || 'all')] },
@@ -269,8 +272,8 @@ permalink: /testpress/public_report_card/
     <!-- End Page Header -->
 
     <!-- Stats: exam average is the headline; attendance and videos are supporting numbers -->
-    <div class="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-10 gap-y-4">
-      <div x-show="has('exams')">
+    <div x-show="!isEmpty" class="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-10 gap-y-4">
+      <div x-show="has('exams') && exams.length">
         <p class="text-4xl font-semibold text-gray-800" x-text="avg"></p>
         <p class="mt-1 text-sm text-gray-500" x-text="exams.length ? (exams.length === 1 ? 'Score in 1 exam' : 'Average score across ' + exams.length + ' exams') : (from ? 'No exams in this period' : 'No exams taken yet')"></p>
       </div>
@@ -301,11 +304,15 @@ permalink: /testpress/public_report_card/
         </div>
       </div>
     </div>
+    <!-- Whole period empty (ui-system empty_state) -->
+    <div x-show="isEmpty" x-cloak class="mt-4">
+      {{ empty_state(title="No activity in these dates", description="No exams, one-on-one classes or video lessons in the selected dates. Pick another date range to see more.", icon="calendar-x-2", compact=true, wrap_card=false) }}
+    </div>
   </div>
   <!-- End profile + stats -->
 
   <!-- Two chips (date picker quick-chip style, as on WhatsApp usage): Academic performance (all exams) and Learning activities (one-on-one classes + videos) -->
-  <div class="px-5 pt-3 pb-3 flex flex-wrap justify-between items-center gap-2">
+  <div x-show="!isEmpty" class="px-5 pt-3 pb-3 flex flex-wrap justify-between items-center gap-2">
     <div class="flex flex-wrap gap-2" aria-label="Report sections">
     <button type="button" x-show="has('exams')" @click="view = 'academic'" :aria-pressed="(view === 'academic').toString()"
             class="py-1 px-3 rounded-full border text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" :class="view === 'academic' ? 'border-primary-600 bg-primary-50 text-primary-700' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'">Academic performance</button>
@@ -330,22 +337,22 @@ permalink: /testpress/public_report_card/
   <!-- Exams: copied from Preline "Payment History Table" (Data display › Order & Billing Tables).
        Columns Date / Payout method / Status / Amount / View → Exam / Attempted on / Result / Rank / expand.
        Each row opens that exam's detailed report (review_url); no inline details. Mobile: 2-line rows instead of labelled stacks. -->
-  <div x-show="has('exams') && view === 'academic'">
+  <div x-show="!isEmpty && has('exams') && view === 'academic'">
     <!-- Chart sits at the top of the Exams card (one card, not two) -->
     <div x-show="series.length >= 2" class="px-5 pt-3 pb-5">
     <div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
       <h2 class="text-sm font-medium text-gray-800">Performance over time</h2>
       <template x-if="trend">
         <p class="relative group self-start sm:self-auto">
-          <span tabindex="0" class="inline-flex items-center gap-x-1 text-sm font-medium cursor-help rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:decoration-dotted [&>span:last-child]:underline-offset-4" :class="{ up: 'text-primary-700', down: 'text-red-600', flat: 'text-gray-800' }[trend.kind]"
+          <span tabindex="0" class="inline-flex items-center gap-x-1 text-sm font-medium cursor-help rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:decoration-dotted [&>span:last-child]:underline-offset-4" :class="{ up: 'text-primary-700', down: 'text-red-600', flat: 'text-gray-800' }[trend?.kind]"
                 :aria-describedby="'rc-trend-tip'">
-            <span x-show="trend.kind === 'up'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/></svg></span><span x-show="trend.kind === 'down'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></svg></span><span x-show="trend.kind === 'flat'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></span>
-            <span x-text="{ up: 'Improving', down: 'Needs attention', flat: 'Steady' }[trend.kind]"></span>
+            <span x-show="trend?.kind === 'up'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/></svg></span><span x-show="trend?.kind === 'down'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></svg></span><span x-show="trend?.kind === 'flat'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></span>
+            <span x-text="{ up: 'Improving', down: 'Needs attention', flat: 'Steady' }[trend?.kind]"></span>
           </span>
           <!-- Tooltip (hover or keyboard focus) -->
           <span id="rc-trend-tip" role="tooltip"
                 class="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity absolute z-10 top-full mt-2 start-0 sm:start-auto sm:end-0 py-2 px-3 bg-white border border-gray-200 text-xs text-gray-600 rounded-lg shadow-md whitespace-nowrap"
-                x-text="'Last 3 exams ' + trend.a + '%, ' + (trend.kind === 'flat' ? 'about the same as earlier (' + trend.b + '%)' : (trend.kind === 'up' ? 'up from ' : 'down from ') + trend.b + '% earlier')"></span>
+                x-text="'Last 3 exams ' + trend?.a + '%, ' + (trend?.kind === 'flat' ? 'about the same as earlier (' + trend?.b + '%)' : (trend?.kind === 'up' ? 'up from ' : 'down from ') + trend?.b + '% earlier')"></span>
         </p>
       </template>
     </div>
@@ -376,7 +383,12 @@ permalink: /testpress/public_report_card/
       <!-- End Header Grid -->
 
     <!-- Empty -->
-    <p x-show="!exams.length" x-cloak class="px-5 py-6 text-sm text-gray-500"><span x-text="from ? 'No exams in this period.' : 'No exams taken in this course yet.'"></span></p>
+    <div x-show="!exams.length && from" x-cloak>
+      {{ empty_state(title="No exams in these dates", description="Exams taken in the selected dates show here with score and rank.", icon="clipboard-list", compact=true, wrap_card=false) }}
+    </div>
+    <div x-show="!exams.length && !from" x-cloak>
+      {{ empty_state(title="No exams taken yet", description="Exams show here with score and rank once they're taken.", icon="clipboard-list", compact=true, wrap_card=false) }}
+    </div>
 
     <div x-show="exams.length" class="px-5 pt-2 pb-1">
 
@@ -410,10 +422,13 @@ permalink: /testpress/public_report_card/
           </a>
         </div>
       </template>
-      <div x-show="exams.length > examN" class="pt-1 pb-3">
-        <button type="button" @click="examN += 10"
-                class="py-2 text-sm font-medium text-gray-800 underline underline-offset-4 decoration-gray-300 hover:decoration-gray-800 focus:outline-none focus-visible:decoration-gray-800"
-                x-text="'Show more (' + (exams.length - examN) + ' left)'"></button>
+      <!-- Auto-load as the page scrolls to the end of the table (same spinner as Learning activities) -->
+      <div x-show="exams.length > examN" x-data="{ busy: false }"
+           x-init="new IntersectionObserver(es => { if (es[0].isIntersecting && !busy && exams.length > examN) { busy = true; setTimeout(() => { examN += 10; busy = false }, 600) } },
+                                            { rootMargin: '0px 0px 40px 0px' }).observe($el)"
+           class="py-3 flex justify-center items-center gap-x-2 text-sm text-gray-500" role="status" aria-live="polite">
+        <span class="animate-spin inline-block size-4 border-2 border-current border-t-transparent text-primary-600 rounded-full" aria-hidden="true"></span>
+        <span>Loading more</span>
       </div>
 
     </div>
@@ -422,9 +437,11 @@ permalink: /testpress/public_report_card/
   <!-- Learning activities: one timeline, newest first, grouped by day. Copied from Testpress Settings › Event Logs
        (src/testpress/events/list/event_timeline.html): day dot + date, grey icon circles on a dashed line, a plain sentence,
        then a small muted line. Filter (text tabs as on WhatsApp logs): All / One-on-one classes / Video lessons. -->
-  <div x-show="(has('live') || has('videos')) && view === 'learning'">
+  <div x-show="!isEmpty && (has('live') || has('videos')) && view === 'learning'">
 
-    <p x-show="!activity.length" x-cloak class="px-5 py-6 text-sm text-gray-500">No learning activity in this period.</p>
+    <div x-show="!activity.length" x-cloak>
+      {{ empty_state(title="No classes or video lessons in these dates", description="One-on-one classes and video lessons show here once they happen.", icon="calendar-x-2", compact=true, wrap_card=false) }}
+    </div>
 
     <!-- Scrolls on its own (tablet/desktop) and fills the window down to the bottom edge, so there's no empty space
          below the card and the page stays put. Phones scroll the page. Preline's thin scrollbar. -->
