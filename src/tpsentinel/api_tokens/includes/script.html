@@ -1,0 +1,343 @@
+{% include "src/ui-system/scripts/select_script.html" %}
+
+<script>
+  document.addEventListener('alpine:init', () => {
+    const MAX_ACTIVE_TOKENS_PER_USER = 10;
+    const TOKENS_PER_PAGE = 10;
+    const seedTokens = JSON.parse(document.getElementById('sentinel-api-tokens-data').textContent || '[]');
+    const cloneSeed = () => seedTokens.map((t) => ({ ...t }));
+
+    Alpine.data('apiTokensPage', () => ({
+      tokens: cloneSeed(),
+      viewerRole: 'admin',
+      onlyMine: false,
+      q: '',
+      view: 'active',
+      views: [
+        { key: 'active', label: 'Active' },
+        { key: 'expired', label: 'Expired' },
+      ],
+      pageNo: 1,
+      state: 'data',
+      protoState: 'data',
+      protoGroups: [
+        {
+          name: 'Page',
+          states: [
+            ['data', 'With tokens'],
+            ['limit', 'Token limit reached (10)'],
+            ['empty', 'Empty (first use)'],
+            ['loading', 'Loading'],
+            ['error', 'Error loading'],
+          ],
+        },
+        {
+          name: 'Modals',
+          states: [
+            ['create', 'Create token modal'],
+            ['created', 'Token created (one-time)'],
+            ['delete', 'Delete confirmation'],
+          ],
+        },
+      ],
+      tokenName: '',
+      lastCreatedName: '',
+      nameError: '',
+      newToken: '',
+      saved: false,
+      copied: false,
+      tokenToDelete: null,
+
+      get currentUser() {
+        return this.viewerRole === 'admin'
+          ? { name: 'Hari Prasad', role: 'Owner' }
+          : { name: 'Divya Nair', role: 'Developer' };
+      },
+
+      isCurrentUser(token) {
+        return token.created_by === this.currentUser.name;
+      },
+
+      get roleTokens() {
+        const q = this.q.trim().toLowerCase();
+        let list = this.viewerRole === 'admin'
+          ? (this.onlyMine ? this.tokens.filter((t) => this.isCurrentUser(t)) : this.tokens)
+          : this.tokens.filter((t) => this.isCurrentUser(t));
+        if (!q) return list;
+        return list.filter((t) =>
+          t.name.toLowerCase().includes(q) ||
+          (this.viewerRole === 'admin' && t.created_by.toLowerCase().includes(q))
+        );
+      },
+
+      get myActiveTokenCount() {
+        return this.tokens.filter((t) => this.isCurrentUser(t) && t.status === 'active').length;
+      },
+
+      get isAtTokenLimit() {
+        return this.myActiveTokenCount >= MAX_ACTIVE_TOKENS_PER_USER;
+      },
+
+      get hasRoleTokens() {
+        if (this.viewerRole === 'admin') return this.tokens.length > 0;
+        return this.tokens.some((t) => this.isCurrentUser(t));
+      },
+
+      toggleCreatedByMe() {
+        this.onlyMine = !this.onlyMine;
+        this.pageNo = 1;
+      },
+
+      goToMyActiveTokens() {
+        this.view = 'active';
+        if (this.viewerRole === 'admin') this.onlyMine = true;
+        this.pageNo = 1;
+      },
+
+      viewCount(key) {
+        return this.roleTokens.filter((t) => t.status === key).length;
+      },
+
+      get visibleTokens() {
+        return this.roleTokens.filter((t) => t.status === this.view);
+      },
+
+      get hasVisibleTokens() {
+        return this.visibleTokens.length > 0;
+      },
+
+      setView(v) {
+        this.view = v;
+        this.pageNo = 1;
+      },
+
+      clearFilters() {
+        this.q = '';
+        this.onlyMine = false;
+        this.pageNo = 1;
+      },
+
+      emptyTabTitle() {
+        if (this.q.trim()) return 'No matching tokens';
+        return this.view === 'expired' ? 'No expired tokens' : 'No active tokens';
+      },
+
+      emptyTabText() {
+        if (this.q.trim()) return 'Try a different search term or clear the filter.';
+        return this.view === 'expired'
+          ? 'Expired tokens will show up here once they pass their expiration date.'
+          : 'Create a new token to authenticate requests to the Sentinel API.';
+      },
+
+      get pageCount() {
+        return Math.max(1, Math.ceil(this.visibleTokens.length / TOKENS_PER_PAGE));
+      },
+
+      get page() {
+        return Math.min(this.pageNo, this.pageCount);
+      },
+
+      pageRows() {
+        return this.visibleTokens.slice((this.page - 1) * TOKENS_PER_PAGE, this.page * TOKENS_PER_PAGE);
+      },
+
+      get rangeFrom() {
+        return this.visibleTokens.length ? (this.page - 1) * TOKENS_PER_PAGE + 1 : 0;
+      },
+
+      get rangeTo() {
+        return Math.min(this.page * TOKENS_PER_PAGE, this.visibleTokens.length);
+      },
+
+      get pageItems() {
+        return Array.from({ length: this.pageCount }, (_, i) => i + 1);
+      },
+
+      goPage(p) {
+        if (p >= 1 && p <= this.pageCount) this.pageNo = p;
+      },
+
+      setRole(role) {
+        this.viewerRole = role;
+        this.onlyMine = false;
+        this.pageNo = 1;
+      },
+
+      init() {
+        const q = new URLSearchParams(location.search).get('q');
+        if (q) this.q = q;
+        this.$nextTick(() => {
+          if (window.lucide) window.lucide.createIcons();
+        });
+      },
+
+      pickState(key) {
+        this.protoState = key;
+        this.$dispatch('close-modal-create-token');
+        this.$dispatch('close-modal-token-created');
+        this.$dispatch('close-modal-delete-token');
+
+        if (key === 'empty') {
+          this.state = 'empty';
+          return;
+        }
+        if (key === 'loading' || key === 'error') {
+          this.state = key;
+          return;
+        }
+
+        if (!this.tokens.length) {
+          this.tokens = cloneSeed();
+        }
+        this.pageNo = 1;
+        this.state = 'data';
+
+        if (key === 'create') {
+          this.tokens = cloneSeed();
+          this.openCreate();
+        } else if (key === 'limit') {
+          this.tokens = cloneSeed();
+          const need = Math.max(0, MAX_ACTIVE_TOKENS_PER_USER - this.myActiveTokenCount);
+          const extra = Array.from({ length: need }, (_, i) => ({
+            id: `tok_limit_${i + 1}`,
+            name: `Integration Token ${i + 5}`,
+            prefix: `lim${i + 1}xV2mQ8nR5tL`,
+            created_by: this.currentUser.name,
+            created_by_role: this.currentUser.role,
+            last_used_at: 'Never',
+            expires_at: 'Never',
+            status: 'active',
+          }));
+          this.tokens = [...extra, ...this.tokens];
+          this.view = 'active';
+          this.pageNo = 1;
+        } else if (key === 'created') {
+          this.showCreatedModal('9pK3xV2mQ8nR5tLwY7hC4fN1zP6bD0rM2jT9kX5vG3sQ8aB4cE6gH0iJ2kL8mN4oP6qR0sT2uV4wX6yZ8-_AbCd');
+        } else if (key === 'delete') {
+          this.confirmDelete(this.tokens[0]);
+        }
+      },
+
+      retry() {
+        this.state = 'loading';
+        setTimeout(() => {
+          this.state = 'data';
+          this.protoState = 'data';
+        }, 700);
+      },
+
+      openCreate() {
+        this.tokenName = '';
+        this.nameError = '';
+        this.$dispatch('open-modal-create-token');
+      },
+
+      showCreatedModal(tokenValue) {
+        this.newToken = tokenValue;
+        this.saved = false;
+        this.copied = false;
+        this.$nextTick(() => this.$dispatch('open-modal-token-created'));
+      },
+
+      formatExact(d) {
+        return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      },
+
+      formatExpiry(expiration) {
+        const daysMap = { '7_days': 7, '30_days': 30, '60_days': 60, '90_days': 90 };
+        const days = daysMap[expiration];
+        if (!days) return { label: 'Never', exact: '' };
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        const label = days < 30
+          ? `In ${days} days`
+          : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        return { label, exact: this.formatExact(d) };
+      },
+
+      submitCreate() {
+        if (this.isAtTokenLimit) return;
+        const name = this.tokenName.trim();
+        if (!name) {
+          this.nameError = 'Enter a name for this token.';
+          return;
+        }
+        this.nameError = '';
+
+        const expirationEl = document.getElementById('token-expires-in');
+        const expiration = expirationEl ? expirationEl.value : 'never';
+
+        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+        let fullToken = '';
+        for (let i = 0; i < 86; i++) fullToken += chars[Math.floor(Math.random() * chars.length)];
+
+        this.lastCreatedName = name;
+
+        const expiry = this.formatExpiry(expiration);
+
+        this.tokens = [
+          {
+            id: 'tok_' + Date.now(),
+            name,
+            prefix: fullToken.substring(0, 15),
+            created_by: this.currentUser.name,
+            created_by_role: this.currentUser.role,
+            last_used_at: 'Never',
+            expires_at: expiry.label,
+            expires_exact: expiry.exact,
+            status: 'active',
+          },
+          ...this.tokens,
+        ];
+        this.view = 'active';
+        this.pageNo = 1;
+        this.state = 'data';
+        this.protoState = 'data';
+
+        this.$dispatch('close-modal-create-token');
+        setTimeout(() => {
+          this.showCreatedModal(fullToken);
+        }, 200);
+      },
+
+      toast(title, description = '', variant = 'success') {
+        this.$dispatch('toast', { title, description, variant, size: 'compact', position: 'bottom-center' });
+      },
+
+      onTokenCreatedDone() {
+        if (!this.lastCreatedName) return;
+        const name = this.lastCreatedName;
+        this.lastCreatedName = '';
+        this.toast(`${name} created`, 'Use it to authenticate requests to the Sentinel API.');
+      },
+
+      copyToken() {
+        try {
+          navigator.clipboard.writeText(this.newToken);
+        } catch (_) {}
+        this.copied = true;
+        setTimeout(() => {
+          this.copied = false;
+        }, 1800);
+      },
+
+      confirmDelete(token) {
+        this.tokenToDelete = token;
+        this.$dispatch('open-modal-delete-token');
+      },
+
+      deleteToken() {
+        if (!this.tokenToDelete) return;
+        const removed = this.tokenToDelete;
+        this.tokens = this.tokens.filter((t) => t.id !== removed.id);
+        this.protoState = this.hasRoleTokens ? 'data' : 'empty';
+        this.toast(`${removed.name} deleted`, 'Requests using this token will stop working right away.');
+        setTimeout(() => {
+          if (this.tokenToDelete && this.tokenToDelete.id === removed.id) {
+            this.tokenToDelete = null;
+          }
+        }, 250);
+      },
+    }));
+  });
+</script>
