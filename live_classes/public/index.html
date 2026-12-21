@@ -575,7 +575,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-6761">
+         aria-describedby="tooltip-7353">
       
           <a href="/messages/admin/" class="relative shrink-0 h-8 w-8 inline-flex justify-center items-center border border-transparent text-gray-500 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700 focus:bg-gray-100 dark:focus:bg-neutral-700 rounded-full disabled:opacity-50 disabled:pointer-events-none focus:outline-none" aria-label="Messages">
             <i data-lucide="message-square" class="shrink-0 size-4"></i>
@@ -593,7 +593,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-6761"
+         id="tooltip-7353"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -1123,6 +1123,7 @@
       showToday: false,
       showFooterActions: false,
       presets: false,
+      presetSet: 'default',
       today: '',
       dropdownAlign: 'left',
       min_date: '',
@@ -2182,6 +2183,7 @@ document.addEventListener('alpine:init', () => {
             showFooterActions: config.showFooterActions || false,
             dropdownAlign: config.dropdownAlign || 'left',
             presets: config.presets || false,
+            presetSet: config.presetSet || 'default',
             // "Today" for the quick ranges (a fixed date in prototypes; the real today otherwise)
             today: config.today ? new Date(config.today) : new Date(),
 
@@ -2385,9 +2387,17 @@ document.addEventListener('alpine:init', () => {
                 return d;
             },
 
-            // Quick ranges under the calendar (range mode): today, yesterday, last 7 days, this month, last month
+            // Quick ranges under the calendar (range mode): today, yesterday, last 7 days, this month, last month.
+            // preset_set="report": All time (no range), This academic year (from 1 June), Last 3 months. Any other range: pick it on the calendar.
             get presetList() {
                 const t = this.normalizeDate(this.today), y = t.getFullYear(), m = t.getMonth(), d = t.getDate();
+                if (this.presetSet === 'report') {
+                    return [
+                        { key: 'all', label: 'All time', start: null, end: null },
+                        { key: 'year', label: 'This academic year', start: new Date(m >= 5 ? y : y - 1, 5, 1), end: t },
+                        { key: 'last3', label: 'Last 3 months', start: new Date(y, m - 3, d + 1), end: t },
+                    ];
+                }
                 return [
                     { key: 'today', label: 'Today', start: t, end: t },
                     { key: 'yesterday', label: 'Yesterday', start: new Date(y, m, d - 1), end: new Date(y, m, d - 1) },
@@ -2397,14 +2407,18 @@ document.addEventListener('alpine:init', () => {
                 ];
             },
             isPreset(p) {
+                if (p.key === 'all') return !this.selectedDate;
+                if (!p.start) return false;
                 return !!(this.selectedDate && this.selectedEndDate && this.selectedDate.getTime() === p.start.getTime() && this.selectedEndDate.getTime() === p.end.getTime());
             },
             applyPreset(p) {
+                if (p.key === 'all') { this.clearValue(); if (!this.inline) this.open = false; return; }
                 this.selectedDate = p.start;
                 this.selectedEndDate = p.end;
                 this.currentMonth = p.start.getMonth();
                 this.currentYear = p.start.getFullYear();
                 this.updateInput();
+                if (this.presetSet === 'report') this.inputValue = p.label; // show the chip's name on the button
                 if (!this.inline) this.open = false;
             },
 
@@ -2483,7 +2497,13 @@ document.addEventListener('alpine:init', () => {
                 }
             },
 
+            // Tell the page the chosen dates changed (bubbles from the picker): detail { start, end } as Date or null
+            notifyChange() {
+                this.$dispatch('date-picker-change', { start: this.selectedDate, end: this.range || this.range_datetime ? this.selectedEndDate : this.selectedDate });
+            },
+
             updateInput() {
+                this.$nextTick(() => this.notifyChange());
                 if (this.range || this.range_datetime) {
                     if (this.selectedDate && this.selectedEndDate) {
                         let startStr = this.formatDateString(this.selectedDate);
@@ -2710,6 +2730,7 @@ document.addEventListener('alpine:init', () => {
                 this.selectedDate = null;
                 this.selectedEndDate = null;
                 this.inputValue = '';
+                this.notifyChange();
                 if (!this.inline) {
                     this.open = false;
                 }
