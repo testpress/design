@@ -1,0 +1,522 @@
+---
+title: Student progress report
+tags: testpress
+permalink: /testpress/public_report_card/
+---
+
+{% extends "layouts/base.html" %}
+{% from "../../ui-system/components/date-picker.html" import date_picker %}
+{% from "../../ui-system/components/select.html" import select %}
+{% from "../../ui-system/components/modal.html" import modal %}
+{% from "../../ui-system/components/button.html" import button %}
+
+{# Public student report card that parents open from a link (live: /report_card/<uuid>/).
+   Basecamp to-do 10620141397, hub UI doc "Public student report card testpress".
+   Built one section at a time. Top section: student (photo, name, joined), course + date filters, three stats.
+   Copied from Preline block "Brand Referral Detail Card with Datepicker Copy Link and Metrics"
+   (Application pages › Person & Account Detail Headers). Only data and colours changed:
+   brand logo → round student photo, copy link → joined date only (user asked for nothing else), Make payouts removed,
+   Commissions + date dropdown → Summary + course and date filters, big amount → average exam score,
+   stats row → score across exams taken, live classes and videos. A metric shows only if the institute has that feature.
+   Date filter: ui-system date_picker with preset_set="report" chips (All time, This academic year, Last 3 months) under the calendar. Course filter: ui-system select with search (students can have many courses), only with 2+ courses. #}
+
+{% set student = {
+  name: "Ananya Krishnan", initials: "AK",
+  photo: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=3&w=160&h=160&q=80",
+  batches: ["NEET Repeaters 2026 · Batch A", "Physics Crash Course", "Weekly Test Series"],
+  joined: "12 Jun 2025", last_active: "2 days ago"
+} %}
+{% set courses = [
+  { value: "all", label: "All enrolled courses" },
+  { value: "neet", label: "NEET Complete 2026" },
+  { value: "physics", label: "Physics Crash Course" },
+  { value: "chemistry", label: "Organic Chemistry Masterclass" },
+  { value: "biology", label: "Biology NCERT Line by Line" },
+  { value: "tests", label: "Weekly Test Series" },
+  { value: "mock", label: "NEET Full Mock Tests 2026" },
+  { value: "pyq", label: "Previous Year Papers 2015–2025" }
+] %}
+
+{% block body %}
+<body class="min-h-screen bg-gray-50">
+<script>
+  window.FB_STATES = {
+    initial: new URLSearchParams(location.search).get('state') || 'many',
+    groups: [
+      { name: 'Student', states: [
+        ['many', 'Several courses'],
+        ['one', 'One course'],
+        ['fifty', '50 exams'],
+        ['attention', 'Scores dropping'],
+        ['steady', 'Scores steady'],
+        ['low_attendance', 'Low attendance'],
+        ['new', 'Just joined'],
+        ['no_photo', 'No profile photo'],
+      ] },
+      { name: 'What the institute offers', states: [
+        ['exams_only', 'Exams only'],
+      ] },
+    ],
+  };
+  // Exams taken, newest first (prototype data). The headline score and exam count come from this list.
+  // Fields map to the current report's attempt_item.jst: title, course, date, score / total marks, rank, topper's score,
+  // correct / incorrect / unanswered, section scores, review_url.
+  window.RC_EXAMS = [
+    { id: 1,  course: 'neet',      title: 'NEET Full Mock Test 6',         date: '14 Dec 2026', marks: 612, total: 720, rank: 18,  of: 412, topper: 688, c: 158, i: 20, u: 2,
+      sections: [['Physics', 150, 180], ['Chemistry', 160, 180], ['Biology', 302, 360]] },
+    { id: 2,  course: 'physics',   title: 'Laws of Motion',                date: '6 Dec 2026',  marks: 24,  total: 30,  rank: 52,  of: 210, topper: 29,  c: 24,  i: 4,  u: 2 },
+    { id: 3,  course: 'tests',     title: 'Weekly Test 23',                date: '29 Nov 2026', marks: 37,  total: 50,  rank: 41,  of: 380, topper: 49,  c: 37,  i: 9,  u: 4,
+      // Scaled-score exam: % comes from the scaled score (1290/1700 = 76%), marks shown as 1290/1700 (no 'scaled' label: parents read it as odd)
+      scaled: { score: 1290, total: 1700, topper: 1620 }, sections: [['English', 400, 600], ['Maths', 450, 600], ['Science', 440, 500]] },
+    { id: 4,  course: 'neet',      title: 'NEET Full Mock Test 5',         date: '22 Nov 2026', marks: 590, total: 720, rank: 25,  of: 405, topper: 670, c: 152, i: 18, u: 10,
+      sections: [['Physics', 140, 180], ['Chemistry', 158, 180], ['Biology', 292, 360]] },
+    { id: 5,  course: 'biology',   title: 'Human Physiology',              date: '15 Nov 2026', marks: 39,  total: 50,  rank: 30,  of: 198, topper: 48,  c: 39,  i: 7,  u: 4 },
+    { id: 6,  course: 'chemistry', title: 'Organic Chemistry Unit Test 2', date: '8 Nov 2026',  marks: 36,  total: 50,  rank: 55,  of: 176, topper: 47,  c: 36,  i: 10, u: 4 },
+    { id: 7,  course: 'physics',   title: 'Kinematics',                    date: '1 Nov 2026',  marks: 23,  total: 30,  rank: 40,  of: 212, topper: 30,  c: 23,  i: 5,  u: 2 },
+    { id: 8,  course: 'pyq',       title: 'NEET 2024 Question Paper',      date: '25 Oct 2026', marks: 468, total: 720, rank: 120, of: 530, topper: 655, c: 125, i: 32, u: 23,
+      sections: [['Physics', 110, 180], ['Chemistry', 120, 180], ['Biology', 238, 360]] },
+    { id: 9,  course: 'neet',      title: 'NEET Full Mock Test 4',         date: '18 Oct 2026', marks: 562, total: 720, rank: 34,  of: 398, topper: 662, c: 146, i: 22, u: 12,
+      sections: [['Physics', 130, 180], ['Chemistry', 152, 180], ['Biology', 280, 360]] },
+    { id: 10, course: 'biology',   title: 'Cell Biology',                  date: '11 Oct 2026', marks: 37,  total: 50,  rank: 44,  of: 190, topper: 49,  c: 37,  i: 9,  u: 4 },
+  ];
+  // One-on-one classes (LearningSession ONE_ON_ONE; video conference join/leave → minutes attended) and
+  // video lessons (watched_percentage, last_watched_date). Prototype data, newest first.
+  (function () {
+    const M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const fmt = d => d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear();
+    const day = (start, n) => { const d = new Date(start); d.setDate(d.getDate() - n); return d; };
+    const classes = (course, start, gap, titles, att, sum, by) => titles.map((t, i) => {
+      const d = day(start, i * gap); return { id: course + i, course, title: t, t: d.getTime(), date: fmt(d), time: i % 2 ? '6:00 pm' : '5:00 pm', dur: 60, att: att[i], by: by[i % by.length], sum: att[i] > 0 && (sum || []).includes(i) };
+    });
+    window.RC_CLASSES = [
+      ...classes('neet', '2026-12-16', 4, ['Genetics doubt clearing', 'Electrostatics problem solving', 'Chemical bonding revision', 'Plant physiology', 'Current electricity', 'Thermodynamics doubts', 'Human reproduction', 'Coordination compounds', 'Optics problem solving', 'Ecology revision', 'Biomolecules', 'Mock Test 4 discussion', 'Equilibrium', 'Animal kingdom'],
+        [58, 55, 0, 60, 52, 57, 60, 0, 48, 59, 60, 55, 60, 54], [0, 1, 4, 6, 9], ['Meera Nair', 'Arjun Menon', 'Priya Varghese']),
+      ...classes('physics', '2026-12-14', 6, ['Rotational motion', 'Work, energy and power', 'Laws of Motion doubts', 'Gravitation', 'Kinematics problem solving', 'Units and dimensions', 'Vectors', 'Motion in a plane'],
+        [60, 0, 56, 50, 58, 0, 60, 45], [0, 2], ['Rahul Iyer']),
+    ].sort((a, b) => b.t - a.t);
+    const videos = (course, start, gap, list) => list.map(([t, w, len], i) => {
+      const d = day(start, i * gap); return { id: course + i, course, title: t, t: w ? d.getTime() : 0, date: w ? fmt(d) : null, w, len };
+    });
+    window.RC_VIDEOS = [
+      ...videos('neet', '2026-12-17', 3, [['Mendelian inheritance', 100, '42 min'], ['Electric field and potential', 100, '55 min'], ['Ionic and covalent bonds', 96, '38 min'], ['Photosynthesis in higher plants', 100, '47 min'], ['Ohm\'s law and circuits', 100, '51 min'], ['First law of thermodynamics', 92, '44 min'], ['Gametogenesis', 100, '36 min'], ['Werner\'s theory', 100, '40 min'], ['Ray optics', 100, '58 min'], ['Ecosystems', 100, '33 min'], ['Proteins and enzymes', 95, '41 min'], ['Mock Test 4 solutions', 100, '1 h 12 min'], ['Le Chatelier\'s principle', 100, '37 min'], ['Classification of animals', 100, '45 min'], ['Respiration in plants', 100, '39 min'], ['Cell cycle', 100, '35 min'], ['Wave optics', 40, '49 min'], ['Polymers', 0, '31 min']]),
+      ...videos('physics', '2026-12-15', 4, [['Torque and angular momentum', 100, '46 min'], ['Work–energy theorem', 100, '39 min'], ['Newton\'s laws in depth', 100, '52 min'], ['Kepler\'s laws', 94, '34 min'], ['Projectile motion', 100, '43 min'], ['Dimensional analysis', 100, '28 min'], ['Vector addition', 100, '31 min'], ['Relative velocity', 100, '37 min'], ['Circular motion', 65, '41 min'], ['Friction', 30, '36 min'], ['Elastic collisions', 0, '33 min'], ['Centre of mass', 0, '44 min']]),
+    ].sort((a, b) => b.t - a.t);
+  })();
+
+  // Performance-over-time SVG (kept out of x-data: it is full of double quotes). c = the page's Alpine data.
+  window.rcChartSvg = function (c) {
+    const s = c.series, n = s.length, W = c.cw, H = 200; if (!W || !n) return '';
+    const grid = [0, 25, 50, 75, 100].map(g => `<line x1="40" x2="${W - 16}" y1="${c.cy(g)}" y2="${c.cy(g)}" stroke="#e5e7eb" stroke-width="1" ${g ? 'stroke-dasharray="3 3"' : ''}/>`
+      + `<text x="32" y="${c.cy(g) + 4}" text-anchor="end" font-size="11" fill="#6b7280">${g}%</text>`).join('');
+    const pts = s.map((d, i) => [c.cx(i), c.cy(d.v)]);
+    const line = pts.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
+    const every = W < 480 ? Math.max(1, n - 1) : Math.max(1, Math.ceil(n / 6));
+    const labels = s.map((d, i) => (i === 0 || i === n - 1 || (i % every === 0 && n - 1 - i > every / 2))
+      ? `<text x="${c.cx(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#6b7280">${d.e.date.replace(/ \d{4}$/, '')}</text>` : '').join('');
+    const dots = pts.map((q, i) => n > 20 && c.hov !== i ? '' : `<circle cx="${q[0]}" cy="${q[1]}" r="${c.hov === i ? 5 : 4}" fill="${c.hov === i ? 'currentColor' : '#fff'}" stroke="currentColor" stroke-width="2"/>`).join('');
+    const guide = c.hov !== null ? `<line x1="${pts[c.hov][0]}" x2="${pts[c.hov][0]}" y1="${c.cy(100)}" y2="${c.cy(0)}" stroke="#d1d5db" stroke-width="1"/>` : '';
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="text-primary-600" aria-hidden="true">${grid}${guide}<path d="${line}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${labels}</svg>`;
+  };
+  // Participation numbers per course filter (prototype data)
+  // "50 exams" prototype state: a year of weekly tests across courses (seeded, so it looks the same on every load)
+  (function () {
+    const M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const plan = [['neet', 'NEET Full Mock Test', 720], ['physics', 'Physics Chapter Test', 30], ['tests', 'Weekly Test', 50], ['biology', 'Biology Unit Test', 50], ['chemistry', 'Chemistry Unit Test', 50], ['pyq', 'NEET Previous Year Paper', 720]];
+    let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const out = [], count = {};
+    for (let i = 0; i < 50; i++) {
+      const [course, name, total] = plan[i % plan.length]; count[course] = (count[course] || 0) + 1;
+      const d = new Date('2026-12-14'); d.setDate(d.getDate() - i * 7);
+      const pct = Math.min(96, Math.round(58 + (49 - i) * 0.35 + rnd() * 16));   // slowly improving with ups and downs
+      const marks = Math.round(total * pct / 100), of = 150 + Math.round(rnd() * 380);
+      out.push({ id: 100 + i, course, title: name + ' ' + (10 - count[course]), date: d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear(),
+                 marks, total, rank: Math.max(1, Math.round(of * (1 - pct / 100) * (0.6 + rnd() * 0.5))), of, topper: Math.round(total * 0.97), c: 0, i: 0, u: 0 });
+    }
+    window.RC_EXAMS_50 = out;
+  })();
+  // Data for each prototype state, built from the base lists (cached). Score states rewrite the exam percentages
+  // (newest first); Low attendance misses most one-on-one classes and leaves videos half-watched; Just joined has
+  // one exam, two classes and a few videos.
+  window.rcData = (function () {
+    const cache = {};
+    const rescore = list => window.RC_EXAMS.map((e, i) => {
+      const pct = list[i], was = e.marks / e.total * 100;
+      // rank moves with the score: a lower score means more students ahead
+      const x = { ...e, marks: Math.round(e.total * pct / 100), rank: Math.min(e.of, Math.max(1, Math.round(e.rank * (100 - pct) / Math.max(1, 100 - was)))) };
+      if (e.scaled) x.scaled = { ...e.scaled, score: Math.round(e.scaled.total * pct / 100) };
+      return x;
+    });
+    return function (s) {
+      if (cache[s]) return cache[s];
+      let exams = s === 'fifty' ? window.RC_EXAMS_50 : window.RC_EXAMS, classes = window.RC_CLASSES, videos = window.RC_VIDEOS;
+      if (s === 'attention') exams = rescore([56, 61, 58, 79, 81, 77, 83, 78, 80, 76]);
+      if (s === 'steady') exams = rescore([76, 74, 77, 75, 77, 76, 74, 77, 75, 76]);
+      if (s === 'low_attendance') {
+        classes = classes.map((x, i) => ({ ...x, att: [1, 5, 9, 12, 16, 19].includes(i) ? x.att || 50 : 0, sum: [1, 5].includes(i) && x.sum }));
+        videos = videos.map((x, i) => ({ ...x, w: i % 3 === 0 ? 100 : (i % 3 === 1 ? 35 : 0) })).map(x => ({ ...x, t: x.w ? x.t : 0, date: x.w ? x.date : null }));
+      }
+      if (s === 'new') { exams = exams.slice(0, 1); classes = classes.slice(0, 2); videos = videos.slice(0, 4); }
+      return (cache[s] = { exams, classes, videos });
+    };
+  })();
+  window.RC_COURSES = {
+    all:     { label: 'All enrolled courses',          score: '78%', exams: [8, 10],  live: [18, 22], videos: [24, 30] },
+    neet:    { label: 'NEET Complete 2026',   score: '81%', exams: [5, 6],   live: [12, 14], videos: [16, 18] },
+    physics: { label: 'Physics Crash Course', score: '69%', exams: [2, 3],   live: [6, 8],   videos: [8, 12] },
+    chemistry: { label: 'Organic Chemistry Masterclass', score: '72%', exams: [1, 2], live: [0, 0], videos: [0, 0] },
+    biology: { label: 'Biology NCERT Line by Line', score: '76%', exams: [2, 3], live: [0, 0], videos: [0, 0] },
+    tests:   { label: 'Weekly Test Series',   score: '74%', exams: [1, 1],   live: [0, 0],   videos: [0, 0] },
+    mock:    { label: 'NEET Full Mock Tests 2026', score: '–', exams: [0, 2], live: [0, 0], videos: [0, 0] },
+    pyq:     { label: 'Previous Year Papers 2015–2025', score: '65%', exams: [1, 4], live: [0, 0], videos: [0, 0] },
+  };
+</script>
+
+<div x-data="{
+       s: window.FB_STATES.initial,
+       course: 'all',
+       view: 'academic',  // chips: academic (exams) | learning (one-on-one classes + videos)
+       examN: 10,  // exam rows shown; Show more adds 10
+       actF: 'all', actN: 20,  // learning timeline filter and how many items are shown
+       get activity() {
+         const c = this.actF === 'video' ? [] : this.classes.map(x => ({ ...x, kind: 'class' }));
+         const v = this.actF === 'class' ? [] : this.videos.filter(x => x.w > 0).map(x => ({ ...x, kind: 'video' }));
+         return [...c, ...v].sort((a, b) => b.t - a.t);
+       },
+       get actDays() {
+         const days = [];
+         this.activity.slice(0, this.actN).forEach(x => { let d = days[days.length - 1]; if (!d || d.date !== x.date) days.push(d = { date: x.date, label: x.date, items: [] }); d.items.push(x) });
+         return days;
+       },
+       // Performance over time: exams oldest → newest; trend = latest 3 exams vs the earlier ones (needs 4+ exams)
+       cw: 0, hov: null,
+       get series() { return [...this.exams].reverse().map(e => ({ e, v: this.ep(e) })) },
+       get trend() {
+         const s = this.series; if (s.length < 4) return null;
+         const mean = a => Math.round(a.reduce((t, x) => t + x.v, 0) / a.length);
+         const a = mean(s.slice(-3)), b = mean(s.slice(0, -3)), d = a - b;
+         return { a, b, kind: d >= 3 ? 'up' : (d <= -3 ? 'down' : 'flat') };
+       },
+       cx(i) { const n = this.series.length, L = 64, R = 40; return n < 2 ? (L + this.cw - R) / 2 : L + i * (this.cw - L - R) / (n - 1) },  // 24px gap from the axis at each end
+       cy(v) { const T = 12, B = 30, H = 200; return T + (100 - v) / 100 * (H - T - B) },
+       hover(ev) { const n = this.series.length; if (!n || !this.cw) return; const x = ev.clientX - ev.currentTarget.getBoundingClientRect().left;
+         let best = 0; for (let i = 1; i < n; i++) if (Math.abs(this.cx(i) - x) < Math.abs(this.cx(best) - x)) best = i; this.hov = best },
+       get chartSvg() { return window.rcChartSvg(this) },
+       sel: null,
+       openSummary(x) { this.sel = x; this.$dispatch('open-modal-rc-class-summary') },
+       get key() { return this.s === 'one' ? 'neet' : (this.course || 'all') },
+       // Date range from the date picker (null = All time); lists keep items whose date falls inside it
+       from: null, to: null,
+       inRange(t) { if (!this.from) return true; if (!t) return false; const e = new Date(this.to || this.from); e.setHours(23, 59, 59); return t >= this.from.getTime() && t <= e.getTime() },
+       get classes() { return window.rcData(this.s).classes.filter(x => (this.key === 'all' || x.course === this.key) && this.inRange(x.t)) },
+       get videos() { return window.rcData(this.s).videos.filter(x => (this.key === 'all' || x.course === this.key) && this.inRange(x.t)) },
+       get liveStat() { const l = this.classes; return [l.filter(x => x.att).length, l.length] },
+       get videoStat() { const v = this.videos; return [v.filter(x => x.w >= 90).length, v.length] },
+       get exams() { const k = this.s === 'one' ? 'neet' : (this.course || 'all'); return window.rcData(this.s).exams.filter(e => (k === 'all' || e.course === k) && this.inRange(Date.parse(e.date))) },
+       p(m, t) { return Math.round(m / t * 100) },
+       // An exam's percentage: from the scaled score when the exam uses one, else from marks
+       ep(e) { return e.scaled ? this.p(e.scaled.score, e.scaled.total) : this.p(e.marks, e.total) },
+       em(e) { return e.scaled ? e.scaled.score + '/' + e.scaled.total : e.marks + '/' + e.total },
+       get avg() { const e = this.exams; return e.length ? Math.round(e.reduce((a, x) => a + this.ep(x), 0) / e.length) + '%' : '–' },
+       courseName(k) { return window.RC_COURSES[k].label },
+       get c() { return window.RC_COURSES[this.s === 'one' ? 'neet' : (this.course || 'all')] },
+       pct(v) { return Math.round(v[0] / v[1] * 100) + '%' },
+       has(k) { return this.s === 'exams_only' ? k === 'exams' : this.c[k][1] > 0 },
+     }"
+     @fb-state.window="s = $event.detail; course = 'all'"
+     x-effect="course; s; actF = 'all'; actN = 20; examN = 10; if (view === 'academic' && !has('exams')) view = 'learning'; if (view === 'learning' && !has('live') && !has('videos')) view = 'academic'"
+     @date-picker-change="from = $event.detail.start; to = $event.detail.end"
+     class="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
+
+
+  <!-- Institute header: the parent sees who sent the report; Print saves it as PDF from the browser dialog -->
+  <div class="mb-4 flex justify-between items-center gap-x-4">
+    <img class="h-9 sm:h-10 w-auto" src="https://brilliantpala.org/wp-content/uploads/2021/12/brilliant-logo-2.webp" alt="Brilliant Pala">
+    <div class="print:hidden">
+      {{ button(text="Print", variant="primary", size="sm", icon="printer", onclick="window.print()") }}
+    </div>
+  </div>
+
+  <!-- Card -->
+  <!-- One card: profile + stats, then the section chips, then the chosen section -->
+  <div class="bg-white border border-gray-200 rounded-xl shadow-sm">
+  <div class="p-5">
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+      <img x-show="s !== 'no_photo'" class="shrink-0 size-12 rounded-full object-cover" src="{{ student.photo }}" alt="{{ student.name }}">
+      <span x-show="s === 'no_photo'" x-cloak class="shrink-0 flex justify-center items-center size-12 rounded-full bg-gray-100 text-sm font-semibold text-gray-800">{{ student.initials }}</span>
+
+      <div class="grow">
+        <h1 class="text-lg font-semibold text-gray-800">
+          {{ student.name }}
+        </h1>
+        <p class="text-sm text-gray-500">Last active {{ student.last_active }}</p>
+      </div>
+
+      <!-- Filters (scope the whole report) -->
+      <div class="w-full sm:w-auto flex justify-end items-center gap-x-2">
+        <!-- Course filter (ui-system select with search) -->
+        <div x-show="s !== 'one'" class="min-w-0 flex-1 sm:flex-none sm:max-w-[16rem] [&>div]:space-y-0">
+          {{ select(name="rc-course", options=courses, selected_value="all", search=true, icon="book-open", x_model="course", padding_class="py-2 px-3 pe-9", extra_classes="!text-sm max-sm:[&_svg.lucide-book-open]:hidden") }}
+        </div>
+        <!-- End Course filter -->
+
+        <!-- Date range (ui-system date picker, report chips at the bottom) -->
+        <div class="[&>div]:space-y-0">
+          {{ date_picker(name="rc-range", range=true, button_trigger=true, dropdown_align="right", max_date="2026-12-18", today="2026-12-18", presets=true, preset_set="report", placeholder="All time", padding_class="py-2 px-3", extra_classes="!font-normal [&>svg:first-child]:text-gray-500") }}
+        </div>
+      </div>
+    </div>
+    <!-- End Page Header -->
+
+    <!-- Stats: exam average is the headline; attendance and videos are supporting numbers -->
+    <div class="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-10 gap-y-4">
+      <div x-show="has('exams')">
+        <p class="text-4xl font-semibold text-gray-800" x-text="avg"></p>
+        <p class="mt-1 text-sm text-gray-500" x-text="exams.length ? (exams.length === 1 ? 'Score in 1 exam' : 'Average score across ' + exams.length + ' exams') : (from ? 'No exams in this period' : 'No exams taken yet')"></p>
+      </div>
+
+      <!-- Participation: count + bar (supporting, so smaller than the exam score) -->
+      <div class="w-full sm:w-72 space-y-3">
+        <div x-show="has('live')">
+          <div class="flex justify-between items-baseline gap-x-4 text-sm">
+            <span class="text-gray-500">One-on-one classes attended</span>
+            <span class="font-medium text-gray-800" x-text="liveStat[0] + ' of ' + liveStat[1]"></span>
+          </div>
+          <!-- ui-system progress markup (macro is static; width bound here) -->
+          <div class="mt-1.5 flex w-full h-1.5 bg-gray-200 rounded-full overflow-hidden" role="progressbar" aria-valuemin="0"
+               :aria-valuenow="liveStat[0]" :aria-valuemax="liveStat[1]" aria-label="One-on-one classes attended">
+            <div class="rounded-full bg-primary-600 transition-all duration-500" :style="'width:' + (liveStat[1] ? pct(liveStat) : '0%')"></div>
+          </div>
+        </div>
+        <div x-show="has('videos')">
+          <div class="flex justify-between items-baseline gap-x-4 text-sm">
+            <span class="text-gray-500">Video lessons watched</span>
+            <span class="font-medium text-gray-800" x-text="videoStat[0] + ' of ' + videoStat[1]"></span>
+          </div>
+          <!-- ui-system progress markup (macro is static; width bound here) -->
+          <div class="mt-1.5 flex w-full h-1.5 bg-gray-200 rounded-full overflow-hidden" role="progressbar" aria-valuemin="0"
+               :aria-valuenow="videoStat[0]" :aria-valuemax="videoStat[1]" aria-label="Video lessons watched">
+            <div class="rounded-full bg-primary-600 transition-all duration-500" :style="'width:' + (videoStat[1] ? pct(videoStat) : '0%')"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- End profile + stats -->
+
+  <!-- Two chips (date picker quick-chip style, as on WhatsApp usage): Academic performance (all exams) and Learning activities (one-on-one classes + videos) -->
+  <div class="px-5 pt-3 pb-3 flex flex-wrap justify-between items-center gap-2">
+    <div class="flex flex-wrap gap-2" aria-label="Report sections">
+    <button type="button" x-show="has('exams')" @click="view = 'academic'" :aria-pressed="(view === 'academic').toString()"
+            class="py-1 px-3 rounded-full border text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" :class="view === 'academic' ? 'border-primary-600 bg-primary-50 text-primary-700' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'">Academic performance</button>
+    <button type="button" x-show="has('live') || has('videos')" @click="view = 'learning'" :aria-pressed="(view === 'learning').toString()"
+            class="py-1 px-3 rounded-full border text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" :class="view === 'learning' ? 'border-primary-600 bg-primary-50 text-primary-700' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'">Learning activities</button>
+    </div>
+      <div x-show="view === 'learning'" class="-me-2 flex items-center gap-x-1 overflow-x-auto" aria-label="Show">
+        <button type="button" @click="actF = 'all'; actN = 20" :aria-pressed="(actF === 'all').toString()"
+                class="shrink-0 py-1.5 px-2 rounded-lg text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                :class="actF === 'all' ? 'text-gray-800 font-semibold' : 'text-gray-500 hover:text-gray-800'">All</button>
+        <span x-show="has('live')"><button type="button" @click="actF = 'class'; actN = 20" :aria-pressed="(actF === 'class').toString()"
+                class="shrink-0 py-1.5 px-2 rounded-lg text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                :class="actF === 'class' ? 'text-gray-800 font-semibold' : 'text-gray-500 hover:text-gray-800'">One-on-one classes</button></span>
+        <span x-show="has('videos')"><button type="button" @click="actF = 'video'; actN = 20" :aria-pressed="(actF === 'video').toString()"
+                class="shrink-0 py-1.5 px-2 rounded-lg text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                :class="actF === 'video' ? 'text-gray-800 font-semibold' : 'text-gray-500 hover:text-gray-800'">Video lessons</button></span>
+      </div>
+  </div>
+
+  <!-- Performance over time: one line of exam percentages, oldest → newest, with the trend in words above it.
+       Trend = average of the latest 3 exams vs the earlier ones (±3 points): Improving / Needs attention / Steady. -->
+  <!-- Exams: copied from Preline "Payment History Table" (Data display › Order & Billing Tables).
+       Columns Date / Payout method / Status / Amount / View → Exam / Attempted on / Result / Rank / expand.
+       Each row opens that exam's detailed report (review_url); no inline details. Mobile: 2-line rows instead of labelled stacks. -->
+  <div x-show="has('exams') && view === 'academic'">
+    <!-- Chart sits at the top of the Exams card (one card, not two) -->
+    <div x-show="series.length >= 2" class="px-5 pt-3 pb-5">
+    <div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
+      <h2 class="text-sm font-medium text-gray-800">Performance over time</h2>
+      <template x-if="trend">
+        <p class="relative group self-start sm:self-auto">
+          <span tabindex="0" class="inline-flex items-center gap-x-1 text-sm font-medium cursor-help rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:decoration-dotted [&>span:last-child]:underline-offset-4" :class="{ up: 'text-primary-700', down: 'text-red-600', flat: 'text-gray-800' }[trend.kind]"
+                :aria-describedby="'rc-trend-tip'">
+            <span x-show="trend.kind === 'up'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/></svg></span><span x-show="trend.kind === 'down'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></svg></span><span x-show="trend.kind === 'flat'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></span>
+            <span x-text="{ up: 'Improving', down: 'Needs attention', flat: 'Steady' }[trend.kind]"></span>
+          </span>
+          <!-- Tooltip (hover or keyboard focus) -->
+          <span id="rc-trend-tip" role="tooltip"
+                class="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity absolute z-10 top-full mt-2 start-0 sm:start-auto sm:end-0 py-2 px-3 bg-white border border-gray-200 text-xs text-gray-600 rounded-lg shadow-md whitespace-nowrap"
+                x-text="'Last 3 exams ' + trend.a + '%, ' + (trend.kind === 'flat' ? 'about the same as earlier (' + trend.b + '%)' : (trend.kind === 'up' ? 'up from ' : 'down from ') + trend.b + '% earlier')"></span>
+        </p>
+      </template>
+    </div>
+
+    <div x-ref="chart" class="relative mt-4 h-[200px]"
+         x-init="cw = $el.clientWidth" @resize.window="cw = $el.clientWidth" x-effect="view; course; $nextTick(() => cw = $refs.chart.clientWidth)"
+         @mousemove="hover($event)" @mouseleave="hov = null" role="img"
+         :aria-label="'Exam scores over time: ' + series.map(d => d.e.title + ' ' + d.v + '%').join(', ')">
+      <div x-html="chartSvg"></div>
+      <!-- Tooltip -->
+      <div x-show="hov !== null" x-cloak class="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full -mt-3 py-2 px-3 bg-white border border-gray-200 rounded-lg shadow-md whitespace-nowrap"
+           :style="hov !== null && ('left:' + Math.min(Math.max(cx(hov), 90), cw - 90) + 'px; top:' + cy(series[hov].v) + 'px')">
+        <p class="text-xs font-medium text-gray-800" x-text="hov !== null && series[hov].e.title"></p>
+        <p class="text-xs text-gray-500"><span class="font-medium text-gray-800" x-text="hov !== null && series[hov].v + '%'"></span> <span x-text="hov !== null && '· ' + series[hov].e.date"></span></p>
+      </div>
+    </div>
+    </div>
+
+    <!-- Header Grid (mobile: one label, desktop: column headings) -->
+      <div class="md:hidden py-2.5 px-5 bg-gray-50 border-b border-gray-200" :class="series.length >= 2 ? 'border-t' : 'mt-2 border-t'"><p class="text-[13px] font-medium text-gray-600">Exams</p></div>
+      <div x-show="exams.length" class="hidden md:grid md:grid-cols-12 md:gap-6 py-2.5 px-5 bg-gray-50 border-b border-gray-200" :class="series.length >= 2 ? 'border-t' : 'mt-2 border-t'">
+        <div class="col-span-4"><p class="text-[13px] font-medium text-gray-600">Exam</p></div>
+        <div class="col-span-2"><p class="text-[13px] font-medium text-gray-600">Attempted on</p></div>
+        <div class="col-span-3"><p class="text-[13px] font-medium text-gray-600">Result</p></div>
+        <div class="col-span-2"><p class="text-[13px] font-medium text-gray-600">Rank</p></div>
+        <div class="col-span-1"></div>
+      </div>
+      <!-- End Header Grid -->
+
+    <!-- Empty -->
+    <p x-show="!exams.length" x-cloak class="px-5 py-6 text-sm text-gray-500"><span x-text="from ? 'No exams in this period.' : 'No exams taken in this course yet.'"></span></p>
+
+    <div x-show="exams.length" class="px-5 pt-2 pb-1">
+
+      <template x-for="e in exams.slice(0, examN)" :key="e.id">
+        <div class="-mx-2 px-2 rounded-lg hover:bg-gray-50">
+          <!-- Row -->
+          <a :href="e.review || '#'" target="_blank" :aria-label="'View report for ' + e.title + ' (opens in a new tab)'"
+             class="group/row w-full py-3 grid grid-cols-12 items-center gap-x-6 gap-y-1 text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded-lg">
+            <div class="col-span-11 md:col-span-4 min-w-0">
+              <p class="text-sm font-medium text-gray-800 truncate" x-text="e.title"></p>
+            </div>
+            <span class="md:hidden col-span-1 justify-self-end"><svg class="shrink-0 size-4 text-gray-400 group-hover/row:text-gray-700" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span>
+            
+            <!-- Mobile: date, result and rank on one line -->
+            <p class="md:hidden col-span-12 text-sm text-gray-600">
+              <span x-text="e.date + ' · '"></span>
+              <span class="font-medium text-gray-800" x-text="ep(e) + '%'"></span>
+              <span x-text="' · ' + em(e) + ' · Rank ' + e.rank + ' of ' + e.of"></span>
+            </p>
+            <div class="hidden md:block col-span-2">
+              <p class="text-sm text-gray-600 whitespace-nowrap" x-text="e.date"></p>
+            </div>
+            <div class="hidden md:block col-span-3">
+              <p class="flex items-center gap-x-2 text-sm whitespace-nowrap"><span class="font-medium text-gray-800" x-text="ep(e) + '%'"></span><span class="text-xs text-gray-500" x-text="'· ' + em(e)"></span></p>
+            </div>
+            <div class="hidden md:block col-span-2">
+              <p class="text-sm whitespace-nowrap"><span class="text-gray-800" x-text="e.rank"></span> <span class="text-gray-500" x-text="'of ' + e.of"></span></p>
+            </div>
+            <!-- Opens the exam's detailed report in a new tab -->
+            <div class="hidden md:flex col-span-1 justify-end"><svg class="shrink-0 size-4 text-gray-400 group-hover/row:text-gray-700" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></div>
+          </a>
+        </div>
+      </template>
+      <div x-show="exams.length > examN" class="pt-1 pb-3">
+        <button type="button" @click="examN += 10"
+                class="py-2 text-sm font-medium text-gray-800 underline underline-offset-4 decoration-gray-300 hover:decoration-gray-800 focus:outline-none focus-visible:decoration-gray-800"
+                x-text="'Show more (' + (exams.length - examN) + ' left)'"></button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Learning activities: one timeline, newest first, grouped by day. Copied from Testpress Settings › Event Logs
+       (src/testpress/events/list/event_timeline.html): day dot + date, grey icon circles on a dashed line, a plain sentence,
+       then a small muted line. Filter (text tabs as on WhatsApp logs): All / One-on-one classes / Video lessons. -->
+  <div x-show="(has('live') || has('videos')) && view === 'learning'">
+
+    <p x-show="!activity.length" x-cloak class="px-5 py-6 text-sm text-gray-500">No learning activity in this period.</p>
+
+    <!-- Scrolls on its own (tablet/desktop) and fills the window down to the bottom edge, so there's no empty space
+         below the card and the page stays put. Phones scroll the page. Preline's thin scrollbar. -->
+    <div x-show="activity.length" x-effect="actF; course; s; $el.scrollTop = 0"
+         x-init="const fit = () => { $el.style.maxHeight = innerWidth < 640 ? '' : Math.max(320, innerHeight - ($el.getBoundingClientRect().top + scrollY) - 40) + 'px' };
+                 addEventListener('resize', fit); $watch('view', () => $nextTick(fit)); $nextTick(fit)"
+         class="px-5 pt-3 pb-5 sm:px-6 sm:overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300">
+      <template x-for="day in actDays" :key="day.date">
+        <div>
+          <!-- Day -->
+          <div class="relative pb-1 after:absolute after:top-4 after:bottom-0 after:start-4 after:w-px after:bg-gray-300 after:-translate-x-1/2">
+            <div class="w-full flex gap-x-4">
+              <span class="relative z-[1] flex shrink-0 justify-center items-center w-8"><span class="size-2 bg-white border border-gray-300 rounded-full"></span></span>
+              <span class="text-xs text-gray-500" x-text="day.label"></span>
+            </div>
+          </div>
+          <!-- Items -->
+          <template x-for="(x, i) in day.items" :key="x.kind + x.id">
+            <div class="relative pt-3 pb-5 after:absolute after:top-11 after:bottom-0 after:start-4 after:w-px after:border-s after:border-dashed after:border-gray-300 after:-translate-x-1/2"
+                 :class="i === day.items.length - 1 && 'after:hidden'">
+              <div class="w-full flex gap-x-4">
+                <span class="relative z-[1] flex shrink-0 justify-center items-center size-8 rounded-full"
+                      :class="x.kind === 'class' && !x.att ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-500'">
+                  <span x-show="x.kind === 'class' && x.att"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
+                  <span x-show="x.kind === 'class' && !x.att"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.66 6H14a2 2 0 0 1 2 2v2.5l5.248-3.062A.5.5 0 0 1 22 7.87v8.196"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2"/><path d="m2 2 20 20"/></svg></span>
+                  <span x-show="x.kind === 'video'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>
+                </span>
+                <div class="grow min-w-0 mt-1 space-y-1">
+                  <!-- Sentence -->
+                  <p class="text-sm">
+                    <template x-if="x.kind === 'class'">
+                      <span><span :class="x.att ? 'text-gray-500' : 'text-red-600'" x-text="x.att ? 'Attended' : 'Missed'"></span>
+                        <span class="font-medium text-gray-800" x-text="x.title"></span><span x-show="x.att" class="text-gray-500" x-text="' for ' + x.att + ' of ' + x.dur + ' min'"></span></span>
+                    </template>
+                    <template x-if="x.kind === 'video'">
+                      <span><span class="text-gray-500" x-text="x.w >= 90 ? 'Watched' : 'Watched ' + x.w + '% of'"></span>
+                        <span class="font-medium text-gray-800" x-text="x.title"></span></span>
+                    </template>
+                  </p>
+                  <!-- Meta -->
+                  <div class="flex flex-wrap items-center gap-x-3 text-xs text-gray-500">
+                    <span x-text="(x.kind === 'class' ? x.time + ' · One-on-one class with ' + x.by : 'Video lesson') + (key === 'all' ? ' · ' + courseName(x.course) : '')"></span>
+                    
+                  </div>
+                  <!-- Mobile: the same button under the details -->
+                  <button type="button" x-show="x.kind === 'class' && x.sum" @click="openSummary(x)"
+                          class="sm:hidden mt-1.5 inline-flex items-center gap-x-1.5 text-[13px] font-medium text-gray-800 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:underline-offset-4 [&>span:last-child]:decoration-gray-300 hover:[&>span:last-child]:decoration-gray-800">
+                    <span class="text-primary-600"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span><span>View AI summary</span>
+                  </button>
+                </div>
+                <!-- AI summary: grey underlined link at the end of the row (same style as Show more) -->
+                <button type="button" x-show="x.kind === 'class' && x.sum" @click="openSummary(x)"
+                        class="hidden sm:inline-flex shrink-0 self-start mt-1 items-center gap-x-1.5 text-[13px] font-medium text-gray-800 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:underline-offset-4 [&>span:last-child]:decoration-gray-300 hover:[&>span:last-child]:decoration-gray-800">
+                  <span class="text-primary-600"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span><span>View AI summary</span>
+                </button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+
+      <!-- Auto-load: when this reaches view inside the list (or the page on phones), show the Preline spinner
+           briefly, then add the next 20. Stops when everything is shown. -->
+      <div x-show="activity.length > actN" x-data="{ busy: false }"
+           x-init="new IntersectionObserver(es => { if (es[0].isIntersecting && !busy && activity.length > actN) { busy = true; setTimeout(() => { actN += 20; busy = false }, 600) } },
+                                            { root: innerWidth < 640 ? null : $el.closest('.sm\\:overflow-y-auto'), rootMargin: '0px 0px 40px 0px' }).observe($el)"
+           class="py-3 flex justify-center items-center gap-x-2 text-sm text-gray-500" role="status" aria-live="polite">
+        <span class="animate-spin inline-block size-4 border-2 border-current border-t-transparent text-primary-600 rounded-full" aria-hidden="true"></span>
+        <span>Loading more</span>
+      </div>
+    </div>
+  </div>
+
+
+  </div>
+  <!-- End Card -->
+
+  <!-- AI summary of one one-on-one class (ui-system modal): class facts, then the shared Fermion AI Summary card (live_classes/includes/ai_summary.html) -->
+  {% call modal(id="rc-class-summary", title="AI summary", title_x_text="sel ? 'AI summary of ' + sel.title : 'AI summary'", size="lg", confirm_text="", cancel_text="", show_cancel=false) %}
+    {% set summary = ai_summaries.one_to_one %}
+    {% set summary_plain = true %}
+    {% set summary_no_header = true %}
+    {% include "../live_classes/includes/ai_summary.html" %}
+  {% endcall %}
+
+
+</div>
+
+<div class="print:hidden">
+  {% include "../course_feedback/list/prototype.html" %}
+</div>
+{% include "../../ui-system/scripts/date_picker_script.html" %}
+{% include "../../ui-system/scripts/select_script.html" %}
+</body>
+{% endblock %}

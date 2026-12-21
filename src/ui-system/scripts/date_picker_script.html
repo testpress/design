@@ -17,6 +17,7 @@
             showFooterActions: config.showFooterActions || false,
             dropdownAlign: config.dropdownAlign || 'left',
             presets: config.presets || false,
+            presetSet: config.presetSet || 'default',
             // "Today" for the quick ranges (a fixed date in prototypes; the real today otherwise)
             today: config.today ? new Date(config.today) : new Date(),
 
@@ -220,9 +221,17 @@
                 return d;
             },
 
-            // Quick ranges under the calendar (range mode): today, yesterday, last 7 days, this month, last month
+            // Quick ranges under the calendar (range mode): today, yesterday, last 7 days, this month, last month.
+            // preset_set="report": All time (no range), This academic year (from 1 June), Last 3 months. Any other range: pick it on the calendar.
             get presetList() {
                 const t = this.normalizeDate(this.today), y = t.getFullYear(), m = t.getMonth(), d = t.getDate();
+                if (this.presetSet === 'report') {
+                    return [
+                        { key: 'all', label: 'All time', start: null, end: null },
+                        { key: 'year', label: 'This academic year', start: new Date(m >= 5 ? y : y - 1, 5, 1), end: t },
+                        { key: 'last3', label: 'Last 3 months', start: new Date(y, m - 3, d + 1), end: t },
+                    ];
+                }
                 return [
                     { key: 'today', label: 'Today', start: t, end: t },
                     { key: 'yesterday', label: 'Yesterday', start: new Date(y, m, d - 1), end: new Date(y, m, d - 1) },
@@ -232,14 +241,18 @@
                 ];
             },
             isPreset(p) {
+                if (p.key === 'all') return !this.selectedDate;
+                if (!p.start) return false;
                 return !!(this.selectedDate && this.selectedEndDate && this.selectedDate.getTime() === p.start.getTime() && this.selectedEndDate.getTime() === p.end.getTime());
             },
             applyPreset(p) {
+                if (p.key === 'all') { this.clearValue(); if (!this.inline) this.open = false; return; }
                 this.selectedDate = p.start;
                 this.selectedEndDate = p.end;
                 this.currentMonth = p.start.getMonth();
                 this.currentYear = p.start.getFullYear();
                 this.updateInput();
+                if (this.presetSet === 'report') this.inputValue = p.label; // show the chip's name on the button
                 if (!this.inline) this.open = false;
             },
 
@@ -318,7 +331,13 @@
                 }
             },
 
+            // Tell the page the chosen dates changed (bubbles from the picker): detail { start, end } as Date or null
+            notifyChange() {
+                this.$dispatch('date-picker-change', { start: this.selectedDate, end: this.range || this.range_datetime ? this.selectedEndDate : this.selectedDate });
+            },
+
             updateInput() {
+                this.$nextTick(() => this.notifyChange());
                 if (this.range || this.range_datetime) {
                     if (this.selectedDate && this.selectedEndDate) {
                         let startStr = this.formatDateString(this.selectedDate);
@@ -545,6 +564,7 @@
                 this.selectedDate = null;
                 this.selectedEndDate = null;
                 this.inputValue = '';
+                this.notifyChange();
                 if (!this.inline) {
                     this.open = false;
                 }
