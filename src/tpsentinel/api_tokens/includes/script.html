@@ -188,7 +188,7 @@
             prefix: `lim${i + 1}xV2mQ8nR5tL`,
             created_by: this.currentUser.name,
             created_by_role: this.currentUser.role,
-            created_at: 'Mar 18, 2026',
+            last_used_at: 'Never',
             expires_at: 'Never',
             status: 'active',
           }));
@@ -223,13 +223,20 @@
         this.$nextTick(() => this.$dispatch('open-modal-token-created'));
       },
 
+      formatExact(d) {
+        return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      },
+
       formatExpiry(expiration) {
         const daysMap = { '7_days': 7, '30_days': 30, '60_days': 60, '90_days': 90 };
         const days = daysMap[expiration];
-        if (!days) return 'Never';
+        if (!days) return { label: 'Never', exact: '' };
         const d = new Date();
         d.setDate(d.getDate() + days);
-        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const label = days < 30
+          ? `In ${days} days`
+          : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        return { label, exact: this.formatExact(d) };
       },
 
       submitCreate() {
@@ -250,6 +257,8 @@
 
         this.lastCreatedName = name;
 
+        const expiry = this.formatExpiry(expiration);
+
         this.tokens = [
           {
             id: 'tok_' + Date.now(),
@@ -257,12 +266,9 @@
             prefix: fullToken.substring(0, 15),
             created_by: this.currentUser.name,
             created_by_role: this.currentUser.role,
-            created_at: new Date().toLocaleDateString('en-US', {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            }),
-            expires_at: this.formatExpiry(expiration),
+            last_used_at: 'Never',
+            expires_at: expiry.label,
+            expires_exact: expiry.exact,
             status: 'active',
           },
           ...this.tokens,
