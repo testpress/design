@@ -1,0 +1,107 @@
+{% from "src/tpsentinel/components/empty-state.html" import empty_state %}
+{% from "src/tpsentinel/components/button.html" import button %}
+{% from "src/tpsentinel/components/badge.html" import badge %}
+{% from "src/tpsentinel/components/pagination.html" import pagination %}
+
+{% set th = "px-4 py-3 text-start text-sm font-medium text-foreground whitespace-nowrap" %}
+{% set td = "size-px whitespace-nowrap px-4 py-3 text-sm" %}
+
+<div x-show="state === 'empty' || (state === 'data' && !hasVisibleTokens)" x-cloak class="bg-card border border-card-line shadow-2xs rounded-xl">
+  {{ empty_state(
+    title="No API tokens yet",
+    description="API tokens allow your backend and integrations to authenticate with the Sentinel API securely.",
+    icon="key-round",
+    primary_action_text="Create Token",
+    primary_action_attrs='@click="openCreate()"',
+    primary_action_icon="plus",
+    wrap_card=false
+  ) }}
+</div>
+
+<div x-show="state === 'loading' || state === 'error' || (state === 'data' && hasVisibleTokens)" class="min-w-0 max-w-full bg-card border border-card-line shadow-2xs rounded-xl">
+
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 min-h-14 py-2 px-4 bg-muted border-b border-card-line rounded-t-xl">
+    <p class="text-sm font-semibold text-foreground">
+      <span x-text="viewerRole === 'admin' ? 'All Tokens' : 'Your Tokens'"></span>
+      <span x-show="state === 'data'" class="ms-1 inline-flex items-center py-0.5 px-1.5 rounded-full text-xs font-medium leading-4 tabular-nums bg-surface text-surface-foreground" x-text="visibleTokens.length"></span>
+    </p>
+  </div>
+
+  <div x-show="state === 'loading' || (state === 'data' && hasVisibleTokens)" class="relative overflow-x-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-scrollbar-track [&::-webkit-scrollbar-thumb]:bg-scrollbar-thumb">
+    <div class="min-w-full inline-block align-middle">
+      <table class="min-w-full">
+        <thead class="border-b border-table-line">
+          <tr>
+            <th scope="col" class="min-w-56 {{ th }}">Name</th>
+            <th scope="col" class="min-w-64 {{ th }}">Token</th>
+            <th scope="col" class="min-w-40 {{ th }}">Created by</th>
+            <th scope="col" class="min-w-36 {{ th }}">Created At</th>
+            <th scope="col" class="w-px px-4 py-3 text-end"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+
+        <tbody x-show="state === 'data'" class="divide-y divide-table-line">
+          <template x-for="token in pageRows()" :key="token.id">
+            <tr class="hover:bg-muted-hover transition-colors">
+              <td class="{{ td }} font-medium text-foreground" x-text="token.name"></td>
+              <td class="{{ td }}">
+                <code class="font-mono text-xs bg-surface text-foreground px-2 py-1 rounded-md border border-layer-line"
+                      x-text="token.prefix + '****************'"></code>
+              </td>
+              <td class="{{ td }} text-muted-foreground-1">
+                <span class="inline-flex items-center gap-x-1.5">
+                  <span x-text="token.created_by"></span>
+                  <span x-show="isCurrentUser(token)" class="inline-flex">{{ badge(text="You", size="xs") }}</span>
+                  <span class="text-muted-foreground-2" aria-hidden="true">·</span>
+                  <span class="text-muted-foreground-2" x-text="token.created_by_role"></span>
+                </span>
+              </td>
+              <td class="{{ td }} text-muted-foreground-1 tabular-nums" x-text="token.created_at"></td>
+              <td class="{{ td }} text-end">
+                <button
+                  type="button"
+                  @click="confirmDelete(token)"
+                  :aria-label="'Delete ' + token.name"
+                  title="Delete token"
+                  class="inline-flex items-center justify-center size-8 rounded-lg text-muted-foreground-1 hover:text-destructive hover:bg-muted-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                >
+                  <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                  </svg>
+                </button>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+
+        <tbody x-show="state === 'loading'" x-cloak aria-busy="true" aria-label="Loading API tokens" class="divide-y divide-table-line">
+          <template x-for="n in 4" :key="n">
+            <tr class="animate-pulse">
+              <td class="size-px whitespace-nowrap px-4 py-5"><div class="h-4 w-44 rounded-full bg-surface"></div></td>
+              <td class="size-px whitespace-nowrap px-4 py-5"><div class="h-4 w-52 rounded-full bg-surface"></div></td>
+              <td class="size-px whitespace-nowrap px-4 py-5"><div class="h-4 w-28 rounded-full bg-surface"></div></td>
+              <td class="size-px whitespace-nowrap px-4 py-5"><div class="h-4 w-24 rounded-full bg-surface"></div></td>
+              <td class="size-px whitespace-nowrap px-4 py-5 text-end"><div class="ms-auto size-4 rounded-full bg-surface"></div></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div x-show="state === 'data' && pageCount > 1" class="py-3 px-4 border-t border-card-line">
+    {{ pagination(show_go_to=true, x_items="pageItems", x_current="page", x_last="pageCount", x_go="goPage", x_from="rangeFrom", x_to="rangeTo", x_total="visibleTokens.length") }}
+  </div>
+
+  <div x-show="state === 'error'" x-cloak>
+    {{ empty_state(
+      title="Couldn't load API tokens",
+      description="Something went wrong on our side. Your existing tokens keep working while this page is down.",
+      icon="cloud-off",
+      primary_action_text="Try again",
+      primary_action_attrs='@click="retry()"',
+      compact=true,
+      wrap_card=false
+    ) }}
+  </div>
+</div>
