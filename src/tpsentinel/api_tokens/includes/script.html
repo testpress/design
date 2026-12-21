@@ -11,6 +11,7 @@
       tokens: cloneSeed(),
       viewerRole: 'admin',
       onlyMine: false,
+      q: '',
       view: 'active',
       views: [
         { key: 'active', label: 'Active' },
@@ -58,10 +59,15 @@
       },
 
       get roleTokens() {
-        if (this.viewerRole === 'admin') {
-          return this.onlyMine ? this.tokens.filter((t) => this.isCurrentUser(t)) : this.tokens;
-        }
-        return this.tokens.filter((t) => this.isCurrentUser(t));
+        const q = this.q.trim().toLowerCase();
+        let list = this.viewerRole === 'admin'
+          ? (this.onlyMine ? this.tokens.filter((t) => this.isCurrentUser(t)) : this.tokens)
+          : this.tokens.filter((t) => this.isCurrentUser(t));
+        if (!q) return list;
+        return list.filter((t) =>
+          t.name.toLowerCase().includes(q) ||
+          (this.viewerRole === 'admin' && t.created_by.toLowerCase().includes(q))
+        );
       },
 
       get myActiveTokenCount() {
@@ -105,11 +111,19 @@
         this.pageNo = 1;
       },
 
+      clearFilters() {
+        this.q = '';
+        this.onlyMine = false;
+        this.pageNo = 1;
+      },
+
       emptyTabTitle() {
+        if (this.q.trim()) return 'No matching tokens';
         return this.view === 'expired' ? 'No expired tokens' : 'No active tokens';
       },
 
       emptyTabText() {
+        if (this.q.trim()) return 'Try a different search term or clear the filter.';
         return this.view === 'expired'
           ? 'Expired tokens will show up here once they pass their expiration date.'
           : 'Create a new token to authenticate requests to the Sentinel API.';
@@ -150,6 +164,8 @@
       },
 
       init() {
+        const q = new URLSearchParams(location.search).get('q');
+        if (q) this.q = q;
         this.$nextTick(() => {
           if (window.lucide) window.lucide.createIcons();
         });
