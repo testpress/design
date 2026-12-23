@@ -7,28 +7,30 @@ permalink: /testpress/public_report_card/
 {% extends "layouts/base.html" %}
 {% from "../../ui-system/components/date-picker.html" import date_picker %}
 {% from "../../ui-system/components/select.html" import select %}
+{% from "../../ui-system/components/stats-group.html" import stats_group, stats_group_item %}
+{% from "../../ui-system/components/drawer.html" import drawer %}
 {% from "../../ui-system/components/modal.html" import modal %}
 {% from "../../ui-system/components/button.html" import button %}
 {% from "../../ui-system/components/empty-state.html" import empty_state %}
+{% from "../../ui-system/components/skeleton.html" import skeleton_wrapper, skeleton_item %}
 
 {# Public student report card that parents open from a link (live: /report_card/<uuid>/).
    Basecamp to-do 10620141397, hub UI doc "Public student report card testpress".
-   Built one section at a time. Top section: student (photo, name, joined), course + date filters, three stats.
+   Built one section at a time. Top section: report title only, course + date filters, three stats.
    Copied from Preline block "Brand Referral Detail Card with Datepicker Copy Link and Metrics"
    (Application pages › Person & Account Detail Headers). Only data and colours changed:
-   brand logo → round student photo, copy link → joined date only (user asked for nothing else), Make payouts removed,
+   brand logo and student photo removed, last active → course and date filters, Print beside the logo (user's call), copy link → joined date only (user asked for nothing else), Make payouts removed,
    Commissions + date dropdown → Summary + course and date filters, big amount → average exam score,
    stats row → score across exams taken, live classes and videos. A metric shows only if the institute has that feature.
    Date filter: ui-system date_picker with preset_set="report" chips (All time, This academic year, Last 3 months) under the calendar. Course filter: ui-system select with search (students can have many courses), only with 2+ courses. #}
 
 {% set student = {
-  name: "Ananya Krishnan", initials: "AK",
-  photo: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=3&w=160&h=160&q=80",
+  name: "Ananya Krishnan",
   batches: ["NEET Repeaters 2026 · Batch A", "Physics Crash Course", "Weekly Test Series"],
-  joined: "12 Jun 2025", last_active: "2 days ago"
+  joined: "12 Jun 2025"
 } %}
 {% set courses = [
-  { value: "all", label: "All enrolled courses" },
+  { value: "all", label: "All courses" },
   { value: "neet", label: "NEET Complete 2026" },
   { value: "physics", label: "Physics Crash Course" },
   { value: "chemistry", label: "Organic Chemistry Masterclass" },
@@ -37,6 +39,47 @@ permalink: /testpress/public_report_card/
   { value: "mock", label: "NEET Full Mock Tests 2026" },
   { value: "pyq", label: "Previous Year Papers 2015–2025" }
 ] %}
+
+{# Activity types in the Learning activities timeline. Practice (custom tests, wrong-answer retakes) sits under Exams. #}
+{# Exam list filter; the limits match level() in the page state #}
+{% set result_types = [
+  { value: "all", label: "All results" },
+  { value: "good", label: "Good (75% and above)" },
+  { value: "average", label: "Average (50% to 74%)" },
+  { value: "low", label: "Low (below 50%)" }
+] %}
+{% set subject_types = [
+  { value: "all", label: "All subjects" },
+  { value: "strong", label: "Strong" },
+  { value: "improving", label: "Improving" },
+  { value: "weak", label: "Weak" }
+] %}
+{% set activity_types = [
+  { value: "all", label: "All activity" },
+  { value: "exam", label: "Exams" },
+  { value: "one", label: "One-on-one sessions" },
+  { value: "assignment", label: "Assignments" },
+  { value: "video", label: "Recorded classes" }
+] %}
+
+{# Shape of the report while it loads: stats, subjects and exams (ui-system skeleton) #}
+{% macro part_skeleton(rows=3) %}
+  <div role="status" class="px-5 pt-3 pb-5">
+    <span class="sr-only">Loading</span>
+    {% call skeleton_wrapper(animate="animate-pulse motion-reduce:animate-none") %}
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-6">
+        {% for i in range(0, rows) %}
+        <div class="space-y-3">{{ skeleton_item(width="w-1/2", height="h-3") }}{{ skeleton_item(height="h-2") }}</div>
+        {% endfor %}
+      </div>
+    {% endcall %}
+  </div>
+{% endmacro %}
+{% macro load_error(title, description) %}
+  <div class="print:[&_button]:hidden print:[&_p+p]:hidden">
+    {{ empty_state(title=title, description=description, icon="triangle-alert", compact=true, wrap_card=false, secondary_action_text="Try again", secondary_action_attrs='@click="retry()"') }}
+  </div>
+{% endmacro %}
 
 {% block body %}
 <body class="min-h-screen bg-gray-50">
@@ -48,18 +91,22 @@ permalink: /testpress/public_report_card/
         ['many', 'Several courses'],
         ['one', 'One course'],
         ['fifty', '50 exams'],
-        ['attention', 'Scores dropping'],
-        ['steady', 'Scores steady'],
+        ['subjects', '12 subjects'],
+        ['attention', 'Low latest score'],
         ['low_attendance', 'Low attendance'],
         ['new', 'Just joined'],
-        ['no_photo', 'No profile photo'],
       ] },
       { name: 'What the institute offers', states: [
         ['exams_only', 'Exams only'],
       ] },
+      { name: 'Loading and errors', states: [
+        ['loading', 'Loading'],
+        ['error', 'Report did not load'],
+        ['part', 'Some parts did not load'],
+      ] },
     ],
   };
-  // Exams taken, newest first (prototype data). The headline score and exam count come from this list.
+  // Exams taken, newest first (prototype data). The chart and exam list come from this list.
   // Fields map to the current report's attempt_item.jst: title, course, date, score / total marks, rank, topper's score,
   // correct / incorrect / unanswered, section scores, review_url.
   window.RC_EXAMS = [
@@ -73,12 +120,49 @@ permalink: /testpress/public_report_card/
       sections: [['Physics', 140, 180], ['Chemistry', 158, 180], ['Biology', 292, 360]] },
     { id: 5,  course: 'biology',   title: 'Human Physiology',              date: '15 Nov 2026', marks: 39,  total: 50,  rank: 30,  of: 198, topper: 48,  c: 39,  i: 7,  u: 4 },
     { id: 6,  course: 'chemistry', title: 'Organic Chemistry Unit Test 2', date: '8 Nov 2026',  marks: 36,  total: 50,  rank: 55,  of: 176, topper: 47,  c: 36,  i: 10, u: 4 },
-    { id: 7,  course: 'physics',   title: 'Kinematics',                    date: '1 Nov 2026',  marks: 23,  total: 30,  rank: 40,  of: 212, topper: 30,  c: 23,  i: 5,  u: 2 },
+    { id: 7,  course: 'physics',   title: 'Kinematics',                    date: '1 Nov 2026',  marks: 13,  total: 30,  rank: 168, of: 212, topper: 30,  c: 13,  i: 14, u: 3 },
     { id: 8,  course: 'pyq',       title: 'NEET 2024 Question Paper',      date: '25 Oct 2026', marks: 468, total: 720, rank: 120, of: 530, topper: 655, c: 125, i: 32, u: 23,
       sections: [['Physics', 110, 180], ['Chemistry', 120, 180], ['Biology', 238, 360]] },
     { id: 9,  course: 'neet',      title: 'NEET Full Mock Test 4',         date: '18 Oct 2026', marks: 562, total: 720, rank: 34,  of: 398, topper: 662, c: 146, i: 22, u: 12,
       sections: [['Physics', 130, 180], ['Chemistry', 152, 180], ['Biology', 280, 360]] },
     { id: 10, course: 'biology',   title: 'Cell Biology',                  date: '11 Oct 2026', marks: 37,  total: 50,  rank: 44,  of: 190, topper: 49,  c: 37,  i: 9,  u: 4 },
+  ];
+  // Other exam activity, timeline only, so it never touches the average. Missed exams are left out on purpose.
+  // started = UserExam RUNNING; pending = waiting for evaluation; retake = full attempt after the first;
+  // wrong = retake of incorrect questions only (is_partial); custom = test the student made (no exam); hidden = show_score off.
+  window.RC_EXAM_ACTIVITY = [
+    { id: 'x1', course: 'chemistry', title: 'Organic Chemistry Unit Test 3', date: '18 Dec 2026', status: 'started' },
+    { id: 'x2', course: 'physics',   title: 'Rotational Motion Written Test', date: '17 Dec 2026', status: 'pending' },
+    { id: 'x3', course: 'neet',      title: 'NEET Full Mock Test 6',         date: '16 Dec 2026', status: 'wrong', right: 14, of: 20 },
+    { id: 'x4', course: 'neet',      title: 'NEET Full Mock Test 5',         date: '14 Dec 2026', status: 'retake', marks: 634, total: 720, first: 82 },
+    { id: 'x5', course: 'biology',   title: 'custom test',                 date: '10 Dec 2026', status: 'custom', right: 16, of: 20 },
+    { id: 'x6', course: 'tests',     title: 'Weekly Test 24',                date: '6 Dec 2026',  status: 'hidden' },
+  ];
+  // Other classes and assignments, timeline only. Testpress can't tell who should have attended these classes, so they
+  // are listed only when joined and never counted. Assignment states: AssignmentSubmission (marks only once published).
+  // Sample time for rows whose data has none (same on every load). Real data: exam and assignment = submitted at
+  // (started at if not submitted), class = start time, video = last watched at.
+  window.rcTime = function (x) {
+    const slots = { exam: ['11:20 am', '12:45 pm', '10:35 am', '1:10 pm'], assignment: ['4:15 pm', '3:40 pm', '4:50 pm'], video: ['9:10 pm', '8:35 pm', '9:45 pm', '7:50 pm'] }[x.kind];
+    return slots[[...String(x.id) + x.title].reduce((a, ch) => a + ch.charCodeAt(0), 0) % slots.length];
+  };
+  // Friendly date: Today, Yesterday, December 16; the year only when it isn't this year (December 16, 2025)
+  window.RC_TODAY = '18 Dec 2026';   // prototype's today, same as the date picker's
+  window.rcDate = function (date) {
+    const d = new Date(date), now = new Date(window.RC_TODAY), ago = Math.round((now - d) / 864e5);
+    if (ago === 0 || ago === 1) return ago ? 'Yesterday' : 'Today';
+    return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+  };
+  window.RC_OTHER_ACTIVITY = [
+    { id: 'a5', kind: 'assignment', status: 'marks', course: 'neet', title: 'Summer reading notes', date: '28 Dec 2025', marks: 14, total: 20 },   // last year: date shows its year
+    { id: 'v1', kind: 'video', course: 'neet', title: 'How to read NCERT Biology', date: '15 Dec 2026' },   // embedded video: no progress recorded
+    { id: 'g1', kind: 'class', type: 'Live stream', course: 'neet', title: 'NEET strategy session', date: '17 Dec 2026', time: '8:00 pm' },
+    { id: 'a1', kind: 'assignment', status: 'pending', course: 'physics', title: 'Rotational motion problem set', date: '16 Dec 2026' },
+    { id: 'g2', kind: 'class', type: 'Group class', course: 'chemistry', title: 'Reaction mechanisms', by: 'Priya Varghese', date: '15 Dec 2026', time: '7:00 pm' },
+    { id: 'a2', kind: 'assignment', status: 'marks', course: 'neet', title: 'Genetics worksheet', date: '13 Dec 2026', marks: 18, total: 20 },
+    { id: 'g3', kind: 'class', type: 'Zoom class', course: 'biology', title: 'Human physiology revision', by: 'Meera Nair', date: '11 Dec 2026', time: '6:30 pm' },
+    { id: 'a3', kind: 'assignment', status: 'redo', course: 'chemistry', title: 'Named reactions notes', date: '9 Dec 2026' },
+    { id: 'a4', kind: 'assignment', status: 'grade', course: 'biology', title: 'Cell structure diagram', date: '3 Dec 2026', grade: 'A' },
   ];
   // One-on-one classes (LearningSession ONE_ON_ONE; video conference join/leave → minutes attended) and
   // video lessons (watched_percentage, last_watched_date). Prototype data, newest first.
@@ -99,25 +183,11 @@ permalink: /testpress/public_report_card/
       const d = day(start, i * gap); return { id: course + i, course, title: t, t: w ? d.getTime() : 0, date: w ? fmt(d) : null, w, len };
     });
     window.RC_VIDEOS = [
-      ...videos('neet', '2026-12-17', 3, [['Mendelian inheritance', 100, '42 min'], ['Electric field and potential', 100, '55 min'], ['Ionic and covalent bonds', 96, '38 min'], ['Photosynthesis in higher plants', 100, '47 min'], ['Ohm\'s law and circuits', 100, '51 min'], ['First law of thermodynamics', 92, '44 min'], ['Gametogenesis', 100, '36 min'], ['Werner\'s theory', 100, '40 min'], ['Ray optics', 100, '58 min'], ['Ecosystems', 100, '33 min'], ['Proteins and enzymes', 95, '41 min'], ['Mock Test 4 solutions', 100, '1 h 12 min'], ['Le Chatelier\'s principle', 100, '37 min'], ['Classification of animals', 100, '45 min'], ['Respiration in plants', 100, '39 min'], ['Cell cycle', 100, '35 min'], ['Wave optics', 40, '49 min'], ['Polymers', 0, '31 min']]),
-      ...videos('physics', '2026-12-15', 4, [['Torque and angular momentum', 100, '46 min'], ['Work–energy theorem', 100, '39 min'], ['Newton\'s laws in depth', 100, '52 min'], ['Kepler\'s laws', 94, '34 min'], ['Projectile motion', 100, '43 min'], ['Dimensional analysis', 100, '28 min'], ['Vector addition', 100, '31 min'], ['Relative velocity', 100, '37 min'], ['Circular motion', 65, '41 min'], ['Friction', 30, '36 min'], ['Elastic collisions', 0, '33 min'], ['Centre of mass', 0, '44 min']]),
+      ...videos('neet', '2026-12-17', 3, [['Mendelian inheritance', 100, '42 min'], ['Electric field and potential', 65, '55 min'], ['Ionic and covalent bonds', 96, '38 min'], ['Photosynthesis in higher plants', 100, '47 min'], ['Ohm\'s law and circuits', 100, '51 min'], ['First law of thermodynamics', 92, '44 min'], ['Gametogenesis', 100, '36 min'], ['Werner\'s theory', 100, '40 min'], ['Ray optics', 100, '58 min'], ['Ecosystems', 100, '33 min'], ['Proteins and enzymes', 95, '41 min'], ['Mock Test 4 solutions', 100, '1 h 12 min'], ['Le Chatelier\'s principle', 100, '37 min'], ['Classification of animals', 100, '45 min'], ['Respiration in plants', 100, '39 min'], ['Cell cycle', 100, '35 min'], ['Wave optics', 100, '49 min'], ['Polymers', 0, '31 min']]),
+      ...videos('physics', '2026-12-15', 4, [['Torque and angular momentum', 12, '46 min'], ['Work–energy theorem', 100, '39 min'], ['Newton\'s laws in depth', 100, '52 min'], ['Kepler\'s laws', 94, '34 min'], ['Projectile motion', 100, '43 min'], ['Dimensional analysis', 100, '28 min'], ['Vector addition', 100, '31 min'], ['Relative velocity', 100, '37 min'], ['Circular motion', 100, '41 min'], ['Friction', 30, '36 min'], ['Elastic collisions', 0, '33 min'], ['Centre of mass', 0, '44 min']]),
     ].sort((a, b) => b.t - a.t);
   })();
 
-  // Performance-over-time SVG (kept out of x-data: it is full of double quotes). c = the page's Alpine data.
-  window.rcChartSvg = function (c) {
-    const s = c.series, n = s.length, W = c.cw, H = 200; if (!W || !n) return '';
-    const grid = [0, 25, 50, 75, 100].map(g => `<line x1="40" x2="${W - 16}" y1="${c.cy(g)}" y2="${c.cy(g)}" stroke="#e5e7eb" stroke-width="1" ${g ? 'stroke-dasharray="3 3"' : ''}/>`
-      + `<text x="32" y="${c.cy(g) + 4}" text-anchor="end" font-size="11" fill="#6b7280">${g}%</text>`).join('');
-    const pts = s.map((d, i) => [c.cx(i), c.cy(d.v)]);
-    const line = pts.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
-    const every = W < 480 ? Math.max(1, n - 1) : Math.max(1, Math.ceil(n / 6));
-    const labels = s.map((d, i) => (i === 0 || i === n - 1 || (i % every === 0 && n - 1 - i > every / 2))
-      ? `<text x="${c.cx(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#6b7280">${d.e.date.replace(/ \d{4}$/, '')}</text>` : '').join('');
-    const dots = pts.map((q, i) => n > 20 && c.hov !== i ? '' : `<circle cx="${q[0]}" cy="${q[1]}" r="${c.hov === i ? 5 : 4}" fill="${c.hov === i ? 'currentColor' : '#fff'}" stroke="currentColor" stroke-width="2"/>`).join('');
-    const guide = c.hov !== null ? `<line x1="${pts[c.hov][0]}" x2="${pts[c.hov][0]}" y1="${c.cy(100)}" y2="${c.cy(0)}" stroke="#d1d5db" stroke-width="1"/>` : '';
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="text-primary-600" aria-hidden="true">${grid}${guide}<path d="${line}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${labels}</svg>`;
-  };
   // Participation numbers per course filter (prototype data)
   // "50 exams" prototype state: a year of weekly tests across courses (seeded, so it looks the same on every load)
   (function () {
@@ -130,11 +200,31 @@ permalink: /testpress/public_report_card/
       const d = new Date('2026-12-14'); d.setDate(d.getDate() - i * 7);
       const pct = Math.min(96, Math.round(58 + (49 - i) * 0.35 + rnd() * 16));   // slowly improving with ups and downs
       const marks = Math.round(total * pct / 100), of = 150 + Math.round(rnd() * 380);
-      out.push({ id: 100 + i, course, title: name + ' ' + (10 - count[course]), date: d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear(),
+      const ph = Math.round(180 * (pct - 9) / 100), ch = Math.round(180 * pct / 100);
+      out.push({ id: 100 + i, course, sections: total === 720 ? [['Physics', ph, 180], ['Chemistry', ch, 180], ['Biology', marks - ph - ch, 360]] : null, title: name + ' ' + (10 - count[course]), date: d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear(),
                  marks, total, rank: Math.max(1, Math.round(of * (1 - pct / 100) * (0.6 + rnd() * 0.5))), of, topper: Math.round(total * 0.97), c: 0, i: 0, u: 0 });
     }
     window.RC_EXAMS_50 = out;
   })();
+  // "12 subjects" prototype state: a school student whose exams cover many subjects; two subjects have only one exam, Physics is improving
+  window.RC_EXAMS_SUBJECTS = (function () {
+    const able = { 'Mathematics': 46, 'Physics': 57, 'Chemistry': 64, 'Biology': 83, 'English Language and Literature': 78, 'Malayalam': 88, 'Hindi': 71, 'History': 69, 'Geography': 76, 'Economics': 61, 'Computer Science': 91, 'Environmental Science and Disaster Management': 42 };
+    const all = Object.keys(able), main = all.slice(0, 10);
+    return [['Pre-Board Exam', '10 Dec 2026', 80, main, 1], ['Unit Test 3', '12 Nov 2026', 25, main.slice(0, 8), -3], ['Computer Science Practical', '30 Oct 2026', 50, ['Computer Science'], 0],
+            ['Half-Yearly Exam', '8 Oct 2026', 80, main, 2], ['Environment Project Test', '21 Sep 2026', 20, ['Environmental Science and Disaster Management'], 0], ['Unit Test 2', '20 Aug 2026', 25, main.slice(0, 6), -4]].map(([title, date, each, subs, up], i) => {
+      const sections = subs.map((n, j) => [n, Math.round(each * Math.min(98, able[n] + up + (n === 'Physics' ? (2 - i) * 4 : 0) + (j * 7 + i * 5) % 9 - 4) / 100), each]);
+      const marks = sections.reduce((a, x) => a + x[1], 0), total = each * subs.length, of = 184;
+      return { id: 200 + i, course: 'tests', title, date, marks, total, rank: Math.max(1, Math.round(of * (1 - marks / total))), of, topper: Math.round(total * 0.96), c: 0, i: 0, u: 0, sections };
+    });
+  })();
+  // Marks per subject in one exam: [[subject, marks, out of]]. A test without sections is one subject, from its course.
+  // null = no subject marks. Real data: AttemptSection / subject stats of the first full attempt, top-level subjects only; maximum marks added up
+  // from the exam's questions. Leave out converted (scaled) scores, exams with optional questions and questions without a subject.
+  window.rcSubjects = e => {
+    if (e.scaled) return null;
+    const one = { physics: 'Physics', chemistry: 'Chemistry', biology: 'Biology' }[e.course];
+    return e.sections || (one ? [[one, e.marks, e.total]] : null);
+  };
   // Data for each prototype state, built from the base lists (cached). Score states rewrite the exam percentages
   // (newest first); Low attendance misses most one-on-one classes and leaves videos half-watched; Just joined has
   // one exam, two classes and a few videos.
@@ -145,21 +235,37 @@ permalink: /testpress/public_report_card/
       // rank moves with the score: a lower score means more students ahead
       const x = { ...e, marks: Math.round(e.total * pct / 100), rank: Math.min(e.of, Math.max(1, Math.round(e.rank * (100 - pct) / Math.max(1, 100 - was)))) };
       if (e.scaled) x.scaled = { ...e.scaled, score: Math.round(e.scaled.total * pct / 100) };
+      else if (e.sections) {   // subject marks still add up to the exam's marks
+        let left = x.marks; x.sections = e.sections.map(([n, m, tot], j, l) => { const v = j === l.length - 1 ? left : Math.round(m * x.marks / e.marks); left -= v; return [n, v, tot] });
+      }
       return x;
     });
     return function (s) {
       if (cache[s]) return cache[s];
-      let exams = s === 'fifty' ? window.RC_EXAMS_50 : window.RC_EXAMS, classes = window.RC_CLASSES, videos = window.RC_VIDEOS;
-      if (s === 'attention') exams = rescore([56, 61, 58, 79, 81, 77, 83, 78, 80, 76]);
-      if (s === 'steady') exams = rescore([76, 74, 77, 75, 77, 76, 74, 77, 75, 76]);
+      let exams = s === 'fifty' ? window.RC_EXAMS_50 : s === 'subjects' ? window.RC_EXAMS_SUBJECTS : window.RC_EXAMS, classes = window.RC_CLASSES, videos = window.RC_VIDEOS;
+      if (s === 'attention') exams = rescore([44, 61, 58, 79, 81, 77, 83, 78, 80, 76]);
       if (s === 'low_attendance') {
         classes = classes.map((x, i) => ({ ...x, att: [1, 5, 9, 12, 16, 19].includes(i) ? x.att || 50 : 0, sum: [1, 5].includes(i) && x.sum }));
-        videos = videos.map((x, i) => ({ ...x, w: i % 3 === 0 ? 100 : (i % 3 === 1 ? 35 : 0) })).map(x => ({ ...x, t: x.w ? x.t : 0, date: x.w ? x.date : null }));
+        videos = videos.map((x, i) => ({ ...x, w: !x.t ? 0 : (i % 3 === 0 ? 100 : (i % 3 === 1 ? 35 : 0)) })).map(x => ({ ...x, t: x.w ? x.t : 0, date: x.w ? x.date : null }));
       }
       if (s === 'new') { exams = exams.slice(0, 1); classes = classes.slice(0, 2); videos = videos.slice(0, 4); }
       return (cache[s] = { exams, classes, videos });
     };
   })();
+  // Ended without the student (prototype data): exams by closing date. Missed one-on-one sessions come from RC_CLASSES (att: 0).
+  // Real data: only when we know the student had access before it ended.
+  window.RC_MISSED = [
+    { course: 'mock',      kind: 'exam',  title: 'NEET Grand Test 1',    date: '13 Dec 2026' },
+    { course: 'physics',   kind: 'exam',  title: 'Work and Energy Test', date: '4 Dec 2026' },
+    { course: 'neet',      kind: 'exam',  title: 'Optics Chapter Test',  date: '27 Nov 2026' },
+  ];
+  // Assignments not submitted yet (prototype data); one sent back to be redone is added from RC_OTHER_ACTIVITY
+  window.RC_NOT_SUBMITTED = [
+    { course: 'neet',    title: 'Human reproduction diagrams' },
+    { course: 'physics', title: 'Gravitation problem set' },
+  ];
+  // Class average (sample). Real data: Exam.average_score, only with show_score and show_peer_benchmarks on and 10+ students.
+  window.rcAvg = e => e.of < 10 ? null : Math.round((e.scaled ? e.scaled.topper : e.topper) * 0.708);
   window.RC_COURSES = {
     all:     { label: 'All enrolled courses',          score: '78%', exams: [8, 10],  live: [18, 22], videos: [24, 30] },
     neet:    { label: 'NEET Complete 2026',   score: '81%', exams: [5, 6],   live: [12, 14], videos: [16, 18] },
@@ -175,212 +281,330 @@ permalink: /testpress/public_report_card/
 <div x-data="{
        s: window.FB_STATES.initial,
        course: 'all',
-       view: 'academic',  // chips: academic (exams) | learning (one-on-one classes + videos)
+       view: new URLSearchParams(location.search).get('view') || 'academic',  // chips: academic (exams) | learning (one-on-one classes + videos)
+       // ok | loading | error (nothing loaded) | part (subjects and activities failed, the rest is fine) | part_busy (retrying those)
+       load: 'ok', loadTimer: null,
+       setLoad() { clearTimeout(this.loadTimer); this.load = ['loading', 'error', 'part'].includes(this.s) ? this.s : 'ok' },
+       retry() { this.load = this.load === 'part' ? 'part_busy' : 'loading'; this.loadTimer = setTimeout(() => this.load = 'ok', 1200) },
+       get ready() { return !['loading', 'error'].includes(this.load) },
+       // Paper gets the whole report whatever is on screen: both tabs, every row, no list filters; the course and dates still apply.
+       // Activities leave out exams already in the exam list.
+       printing: false,
+       print() { this.printing = true; this.examN = this.actN = 100000; setTimeout(() => window.print(), 200) },
+       get scope() {
+         const d = x => new Date(x).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+         return [this.key === 'all' ? 'All courses' : this.courseName(this.key), this.from ? d(this.from) + ' to ' + d(this.to || this.from) : 'All time', 'Printed on ' + d(window.RC_TODAY)].join(' · ');
+       },
        examN: 10,  // exam rows shown; Show more adds 10
-       actF: 'all', actN: 20,  // learning timeline filter and how many items are shown
-       get activity() {
-         const c = this.actF === 'video' ? [] : this.classes.map(x => ({ ...x, kind: 'class' }));
-         const v = this.actF === 'class' ? [] : this.videos.filter(x => x.w > 0).map(x => ({ ...x, kind: 'video' }));
-         return [...c, ...v].sort((a, b) => b.t - a.t);
+       actF: 'all', actN: 10,  // timeline activity type and how many items are shown (10 more each time the end scrolls into view)
+       stuck: false,  // true while the tabs + filters row is stuck to the top of the window
+       // Timeline items, newest first; latest first within a day too. Nothing missed is listed.
+       get activityTypes() {
+         const all = {{ activity_types | dump | escape }};
+         return this.s === 'exams_only' ? all.slice(0, 2) : all;
+       },
+       get activity() { return this.activityAll.filter(x => this.printing ? x.status !== 'done' : this.actF === 'all' || (this.actF === 'one' ? x.type === 'One-on-one session' : x.kind === this.actF)) },
+       get activityAll() {
+         const sample = ['new', 'fifty'].includes(this.s) ? [] : [...window.RC_EXAM_ACTIVITY.map(x => ({ ...x, kind: 'exam' })), ...window.RC_OTHER_ACTIVITY].filter(x => this.keep(x, Date.parse(x.date)));
+         const items = [
+           ...sample,
+           ...this.exams.map(x => ({ ...x, kind: 'exam', status: 'done' })),
+           ...this.classes.filter(x => x.att).map(x => ({ ...x, kind: 'class', type: 'One-on-one session' })),
+           ...this.videos.filter(x => x.w > 0).map(x => ({ ...x, kind: 'video' })),
+         ].filter(x => this.s !== 'exams_only' || x.kind === 'exam').map(x => x.time ? x : { ...x, time: window.rcTime(x) });
+         const mins = x => { const m = /(\d+):(\d+) (am|pm)/.exec(x.time || ''); return m ? (m[1] % 12 + (m[3] === 'pm' ? 12 : 0)) * 60 + +m[2] : -1 };
+         return items.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || mins(b) - mins(a));
+       },
+       // Small line: type · time · course (when all courses are shown) · video progress or class average
+       meta(x, time) {
+         const type = { exam: ['wrong', 'custom'].includes(x.status) ? 'Practice' : 'Exam', class: x.type, assignment: 'Assignment', video: 'Recorded class' }[x.kind];
+         return [type, time ? x.time : null, this.key === 'all' && this.courseName(x.course), x.kind === 'video' && x.w > 0 && x.w + '% watched', x.status === 'done' && window.rcAvg(x) && 'Class average ' + window.rcAvg(x)].filter(Boolean).join(' · ');
+       },
+       // Icon = content type, never the state: the sentence's verb already says that. Always neutral grey.
+       icon(x) {
+         if (x.kind === 'exam') return ['wrong', 'custom'].includes(x.status) ? 'practice' : 'exam';
+         return x.kind === 'class' ? (x.type === 'One-on-one session' ? 'one' : 'live') : x.kind;
+       },
+       hasResult(x) { return x.kind === 'exam' && !['started', 'pending', 'hidden'].includes(x.status) },
+       // Every row is one short sentence: verb + name + joiner + result (bold) + ending
+       said(x) {
+         const score = () => this.em(x) + ' (' + this.ep(x) + '%)', right = x.right + '/' + x.of + ' correct';
+         if (x.kind === 'class') return ['Joined', (x.by ? ' with ' + x.by : '') + '.', '', ''];
+         // Verb from ChapterContentParticipant.video_watched_percentage (unique parts watched), not from the attempt state:
+         // the watch requirement defaults to 0 and embedded videos complete on opening. Embedded videos have no percentage.
+         if (x.kind === 'video') return [x.w >= 90 ? 'Completed' : (x.w >= 25 ? 'Partly watched' : 'Started watching'), '.', '', ''];
+         if (x.kind === 'assignment') return {
+           pending: () => ['Submitted', '. Marks are not out yet.', '', ''],
+           marks:   () => ['Submitted', ' and scored ', score(), '.'],
+           grade:   () => ['Submitted', ' and got ', 'grade ' + x.grade, '.'],
+           redo:    () => ['Submitted', '. The teacher asked for it again.', '', ''],
+         }[x.status]();
+         return {
+           done:    () => ['Took', ' and scored ', score(), '.'],
+           retake:  () => ['Retook', ' and scored ', score(), this.ep(x) === x.first ? ', same as the first attempt.' : (this.ep(x) > x.first ? ', up from ' : ', down from ') + x.first + '%.'],
+           wrong:   () => ['Retried wrong answers from', ' and got ', right, '.'],
+           custom:  () => ['Took a', ' and got ', right, '.'],
+           started: () => ['Started', ', not submitted yet.', '', ''],
+           pending: () => ['Took', '. Marks are not out yet.', '', ''],
+           hidden:  () => ['Took', '. Marks are not shared for this exam.', '', ''],
+         }[x.status]();
        },
        get actDays() {
          const days = [];
-         this.activity.slice(0, this.actN).forEach(x => { let d = days[days.length - 1]; if (!d || d.date !== x.date) days.push(d = { date: x.date, label: x.date, items: [] }); d.items.push(x) });
+         this.activity.slice(0, this.actN).forEach(x => { let d = days[days.length - 1]; if (!d || d.date !== x.date) days.push(d = { date: x.date, label: window.rcDate(x.date), items: [] }); d.items.push(x) });
+         if (days.length) days[days.length - 1].last = true;   // the line ends here
          return days;
        },
-       // Performance over time: exams oldest → newest; trend = latest 3 exams vs the earlier ones (needs 4+ exams)
-       cw: 0, hov: null,
-       get series() { return [...this.exams].reverse().map(e => ({ e, v: this.ep(e) })) },
-       get trend() {
-         const s = this.series; if (s.length < 4) return null;
-         const mean = a => Math.round(a.reduce((t, x) => t + x.v, 0) / a.length);
-         const a = mean(s.slice(-3)), b = mean(s.slice(0, -3)), d = a - b;
-         return { a, b, kind: d >= 3 ? 'up' : (d <= -3 ? 'down' : 'flat') };
+       // Stats at the top, for the picked course and dates. Exams and classes count only what has ended, so the rest is always 'missed'.
+       // Assignments have no due date, so with dates picked it is just the number submitted in them.
+       get stats() {
+         const sampled = !['new', 'fifty'].includes(this.s), pick = (l, f) => sampled ? l.filter(x => f(x) && this.keep(x, Date.parse(x.date))) : [];
+         const other = window.RC_OTHER_ACTIVITY, newest = l => l.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+         const exams = this.exams.length + pick(window.RC_EXAM_ACTIVITY, x => ['pending', 'hidden'].includes(x.status)).length;
+         const joined = this.classes.filter(x => x.att).length;   // one-on-one only: Testpress can't tell who should have joined other classes
+         const sent = pick(other, x => x.kind === 'assignment' && x.status !== 'redo').length;
+         const left = !sampled || this.from ? [] : [...pick(other, x => x.kind === 'assignment' && x.status === 'redo').map(x => ({ course: x.course, title: x.title, extra: 'Sent back to submit again' })), ...window.RC_NOT_SUBMITTED.filter(x => this.key === 'all' || x.course === this.key)];
+         // list = what is behind 'View 3 missed', opened in the drawer
+         const row = (done, list, word, one, many) => ({ done, all: done + list.length, list, word: list.length + ' ' + word, title: list.length + ' ' + (list.length === 1 ? one : many) });
+         return {
+           exams: row(exams, newest(pick(window.RC_MISSED, x => x.kind === 'exam')), 'missed', 'missed exam', 'missed exams'),
+           classes: row(joined, newest(this.classes.filter(x => !x.att)), 'missed', 'missed one-on-one session', 'missed one-on-one sessions'),
+           assignments: row(sent, left, 'not submitted', 'assignment not submitted', 'assignments not submitted'),
+         };
        },
-       cx(i) { const n = this.series.length, L = 64, R = 40; return n < 2 ? (L + this.cw - R) / 2 : L + i * (this.cw - L - R) / (n - 1) },  // 24px gap from the axis at each end
-       cy(v) { const T = 12, B = 30, H = 200; return T + (100 - v) / 100 * (H - T - B) },
-       hover(ev) { const n = this.series.length; if (!n || !this.cw) return; const x = ev.clientX - ev.currentTarget.getBoundingClientRect().left;
-         let best = 0; for (let i = 1; i < n; i++) if (Math.abs(this.cx(i) - x) < Math.abs(this.cx(best) - x)) best = i; this.hov = best },
-       get chartSvg() { return window.rcChartSvg(this) },
+       // Recorded classes: just how many were watched (90%+), no total. They have no due date, and a course can hold hundreds.
+       get recorded() {
+         const all = this.overall('videos').filter(x => this.key === 'all' || x.course === this.key);
+         return { show: this.s !== 'exams_only' && all.length > 0, done: this.videos.filter(x => x.w >= 90).length, any: this.videos.some(x => x.w > 0) };
+       },
+       viewRecorded() { this.view = 'learning'; this.pick('rc-activity', 'video') },
+       // The stats this course has, in order. Four: one row on desktop, two by two below. Three: the last one fills the second row on phones.
+       get statKeys() { return ['exams', 'classes', 'assignments', 'recorded'].filter(k => k === 'recorded' ? this.recorded.show : this.stats[k].all && (k === 'exams' || this.s !== 'exams_only')) },
+       get statCols() { return ['', 'grid-cols-1', 'grid-cols-2', 'grid-cols-2 md:grid-cols-3', 'grid-cols-2 lg:grid-cols-4'][this.statKeys.length] },
+       statSpan(k) { return this.statKeys.length === 3 && this.statKeys[2] === k ? 'max-md:col-span-2' : '' },
+       // Which stat's list the drawer shows
+       behind: 'exams',
+       openMissed(k) { this.behind = k; this.$dispatch('open-drawer-rc-missed') },
+       // Each subject's number is the plain average of the student's percentages in its recent 5 exams (exams are newest first) for the picked
+       // course and dates, so a parent can check it against the exams in the drawer. Lowest first.
+       subjName: null, subjF: 'all',
+       // Strong = 75% and above (green), Weak = below 50% (red), Improving = the trend in the drawer, so a subject can be in two of them
+       get subjShown() {
+         const f = this.printing ? 'all' : this.subjF;
+         return this.subjects.filter(x => f === 'strong' ? x.pct >= 75 : f === 'weak' ? x.pct < 50 : f === 'improving' ? this.trendOf(x.exams)?.kind === 'up' : true);
+       },
+       get subjNone() { return { strong: 'No subject is at 75% or above', weak: 'No subject is below 50%', improving: 'No subject is improving yet' }[this.subjF] || '' },
+       avg(l) { return Math.round(l.reduce((s, x) => s + this.p(x.marks, x.total), 0) / l.length) },
+       get subjects() {
+         const by = {};
+         this.exams.forEach(e => (window.rcSubjects(e) || []).forEach(([name, marks, total]) => {
+           const x = by[name] = by[name] || { name, exams: [] };
+           x.exams.push({ id: e.id, title: e.title, date: e.date, course: e.course, review: e.review, marks, total });
+         }));
+         return Object.values(by).map(x => ({ name: x.name, more: x.exams.length > 5, exams: x.exams.slice(0, 5) })).map(x => ({ ...x, pct: this.avg(x.exams) })).sort((a, b) => a.pct - b.pct);
+       },
+       get subj() { return this.subjects.find(x => x.name === this.subjName) || { name: '', pct: 0, exams: [] } },
+       // Is the subject improving? Of its recent 5 exams, the average of the latest 2 against the ones before.
+       // Needs 4 exams; within 5 points either way is Steady. Shown only as an arrow in the drawer.
+       get subjTrend() { return this.trendOf(this.subj.exams) },
+       trendOf(l) {
+         if (l.length < 4) return null;
+         const now = this.avg(l.slice(0, 2)), was = this.avg(l.slice(2)), kind = now - was >= 5 ? 'up' : was - now >= 5 ? 'down' : 'flat';
+         return { kind, word: { up: 'Improving', down: 'Going down', flat: 'Steady' }[kind] };
+       },
+       barColor(v) { return v >= 75 ? 'bg-green-500' : v >= 50 ? 'bg-yellow-500' : 'bg-red-500' },
+       subjColor(x) { return x.pct >= 75 ? 'text-green-700' : x.pct >= 50 ? 'text-gray-800' : 'text-red-600' },
+       openSubject(x) { this.subjName = x.name; this.$dispatch('open-drawer-rc-subject') },
+       // Result level of an exam: good is green, low is red, average stays plain. Real data: low = below the exam's pass mark (50% by default)
+       resF: 'all',
+       level(e) { const v = this.ep(e); return v >= 75 ? 'good' : v >= 50 ? 'average' : 'low' },
+       levelColor(e) { return { good: 'text-green-700', average: 'text-gray-800', low: 'text-red-600' }[this.level(e)] },
+       get shown() { return this.exams.filter(e => this.printing || this.resF === 'all' || this.level(e) === this.resF) },
+       // The dropdowns own their value, so set it there; they then update course / actF
+       pick(name, v) { document.querySelector('select[name=' + name + ']').closest('[x-data]').dispatchEvent(new CustomEvent('set-selected-values', { detail: v })) },
        sel: null,
        openSummary(x) { this.sel = x; this.$dispatch('open-modal-rc-class-summary') },
        get key() { return this.s === 'one' ? 'neet' : (this.course || 'all') },
-       // Date range from the date picker (null = All time); lists keep items whose date falls inside it
+       // Date range from the date picker (null = All time), Academic performance only: the timeline is already in date order
        from: null, to: null,
        inRange(t) { if (!this.from) return true; if (!t) return false; const e = new Date(this.to || this.from); e.setHours(23, 59, 59); return t >= this.from.getTime() && t <= e.getTime() },
-       get classes() { return window.rcData(this.s).classes.filter(x => (this.key === 'all' || x.course === this.key) && this.inRange(x.t)) },
-       get videos() { return window.rcData(this.s).videos.filter(x => (this.key === 'all' || x.course === this.key) && this.inRange(x.t)) },
-       get liveStat() { const l = this.classes; return [l.filter(x => x.att).length, l.length] },
-       get videoStat() { const v = this.videos; return [v.filter(x => x.w >= 90).length, v.length] },
-       get exams() { const k = this.s === 'one' ? 'neet' : (this.course || 'all'); return window.rcData(this.s).exams.filter(e => (k === 'all' || e.course === k) && this.inRange(Date.parse(e.date))) },
+       keep(x, t) { return (this.key === 'all' || x.course === this.key) && this.inRange(t) },
+       get classes() { return window.rcData(this.s).classes.filter(x => this.keep(x, x.t)) },
+       get videos() { return window.rcData(this.s).videos.filter(x => this.keep(x, x.t)) },
+       get exams() { return window.rcData(this.s).exams.filter(e => this.keep(e, Date.parse(e.date))) },
+       // The numbers beside the student cover the whole report; the filters below only change the lists
+       overall(k) { return window.rcData(this.s)[k].filter(x => this.s !== 'one' || x.course === 'neet') },
        p(m, t) { return Math.round(m / t * 100) },
        // An exam's percentage: from the scaled score when the exam uses one, else from marks
        ep(e) { return e.scaled ? this.p(e.scaled.score, e.scaled.total) : this.p(e.marks, e.total) },
        em(e) { return e.scaled ? e.scaled.score + '/' + e.scaled.total : e.marks + '/' + e.total },
-       // Nothing at all in the picked dates: the card shows one empty state instead of zeros and dashes
-       get isEmpty() { return !this.exams.length && !this.classes.length && !this.videos.filter(x => x.w > 0).length },
-       get avg() { const e = this.exams; return e.length ? Math.round(e.reduce((a, x) => a + this.ep(x), 0) / e.length) + '%' : '–' },
+       get isEmpty() { return !this.overall('exams').length && !this.overall('classes').length && !this.overall('videos').filter(x => x.w > 0).length },
        courseName(k) { return window.RC_COURSES[k].label },
-       get c() { return window.RC_COURSES[this.s === 'one' ? 'neet' : (this.course || 'all')] },
-       pct(v) { return Math.round(v[0] / v[1] * 100) + '%' },
+       get c() { return window.RC_COURSES[this.s === 'one' ? 'neet' : 'all'] },
        has(k) { return this.s === 'exams_only' ? k === 'exams' : this.c[k][1] > 0 },
      }"
-     @fb-state.window="s = $event.detail; course = 'all'"
-     x-effect="course; s; actF = 'all'; actN = 20; examN = 10; if (view === 'academic' && !has('exams')) view = 'learning'; if (view === 'learning' && !has('live') && !has('videos')) view = 'academic'"
+     x-init="setLoad()"
+     @fb-state.window="s = $event.detail; setLoad(); pick('rc-course', 'all'); pick('rc-activity', 'all'); pick('rc-result', 'all'); pick('rc-subject-level', 'all')"
+     x-effect="course; from; to; actF; resF; s; actN = 10; examN = 10"
      @date-picker-change="from = $event.detail.start; to = $event.detail.end"
-     class="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
+     @beforeprint.window="printing = true; examN = actN = 100000" @afterprint.window="printing = false; examN = actN = 10"
+     class="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6 print:p-0">
 
 
-  <!-- Institute header: the parent sees who sent the report; Print saves it as PDF from the browser dialog -->
-  <div class="mb-4 flex justify-between items-center gap-x-4">
+  <!-- Institute header: the parent sees who sent the report; Print saves the whole report as PDF from the browser dialog -->
+  <div class="mb-4 print:p-5 print:mb-0 flex justify-between items-center gap-x-4">
     <img class="h-9 sm:h-10 w-auto" src="https://brilliantpala.org/wp-content/uploads/2021/12/brilliant-logo-2.webp" alt="Brilliant Pala">
-    <div class="print:hidden">
-      {{ button(text="Print", variant="primary", size="sm", icon="printer", onclick="window.print()") }}
+    <div x-show="ready && !isEmpty" class="shrink-0 print:hidden">
+      {{ button(text="Print", variant="secondary", size="sm", icon="printer", extra_attrs='@click="print()"') }}
     </div>
   </div>
 
   <!-- Card -->
-  <!-- One card: profile + stats, then the section chips, then the chosen section -->
-  <div class="bg-white border border-gray-200 rounded-xl shadow-sm">
-  <div class="p-5">
-    <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center gap-3">
-      <img x-show="s !== 'no_photo'" class="shrink-0 size-12 rounded-full object-cover" src="{{ student.photo }}" alt="{{ student.name }}">
-      <span x-show="s === 'no_photo'" x-cloak class="shrink-0 flex justify-center items-center size-12 rounded-full bg-gray-100 text-sm font-semibold text-gray-800">{{ student.initials }}</span>
-
-      <div class="grow">
-        <h1 class="text-lg font-semibold text-gray-800">
-          {{ student.name }}
-        </h1>
-        <p class="text-sm text-gray-500">Last active {{ student.last_active }}</p>
-      </div>
-
-      <!-- Filters (scope the whole report) -->
-      <div class="w-full sm:w-auto flex justify-end items-center gap-x-2">
-        <!-- Course filter (ui-system select with search) -->
-        <div x-show="s !== 'one'" class="min-w-0 flex-1 sm:flex-none sm:max-w-[16rem] [&>div]:space-y-0">
-          {{ select(name="rc-course", options=courses, selected_value="all", search=true, icon="book-open", x_model="course", padding_class="py-2 px-3 pe-9", extra_classes="!text-sm max-sm:[&_svg.lucide-book-open]:hidden") }}
-        </div>
-        <!-- End Course filter -->
-
-        <!-- Date range (ui-system date picker, report chips at the bottom) -->
-        <div class="[&>div]:space-y-0">
-          {{ date_picker(name="rc-range", range=true, button_trigger=true, dropdown_align="right", max_date="2026-12-18", today="2026-12-18", presets=true, preset_set="report", placeholder="All time", padding_class="py-2 px-3", extra_classes="!font-normal [&>svg:first-child]:text-gray-500") }}
-        </div>
-      </div>
+  <!-- One card: profile, then the section chips, then the chosen section -->
+  <div class="rc-card pb-2 bg-white border border-gray-200 rounded-xl shadow-sm print:border-x-0 print:border-b-0 print:rounded-none print:shadow-none">
+  <!-- Page Header: name, then the course and dates, which apply to the whole report (both tabs and Print) -->
+  <div class="px-5 py-4 border-b border-gray-200 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-x-4 gap-y-3">
+    <div class="min-w-0">
+      <h1 class="text-base sm:text-lg font-semibold text-gray-800">{{ student.name }}'s <span class="whitespace-nowrap">Student Report</span></h1>
+      <p x-show="ready" class="hidden print:!block mt-1 text-sm text-gray-600" x-text="scope"></p>
     </div>
-    <!-- End Page Header -->
-
-    <!-- Stats: exam average is the headline; attendance and videos are supporting numbers -->
-    <div x-show="!isEmpty" class="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-10 gap-y-4">
-      <div x-show="has('exams') && exams.length">
-        <p class="text-4xl font-semibold text-gray-800" x-text="avg"></p>
-        <p class="mt-1 text-sm text-gray-500" x-text="exams.length ? (exams.length === 1 ? 'Score in 1 exam' : 'Average score across ' + exams.length + ' exams') : (from ? 'No exams in this period' : 'No exams taken yet')"></p>
+    <div x-show="load !== 'error' && !isEmpty" :class="load === 'loading' && 'invisible'" class="min-w-0 sm:shrink-0 flex items-center gap-x-2 print:hidden">
+      <!-- Course (ui-system select with search). One course: its name is plain text, nothing to pick. -->
+      <div x-show="s !== 'one'" class="min-w-0 max-sm:flex-1 sm:max-w-64 [&>div]:space-y-0">
+        {{ select(name="rc-course", dropdown_within=".rc-card", options=courses, selected_value="all", search=true, x_model="course", padding_class="py-2 px-3 pe-9", extra_classes="!text-sm") }}
       </div>
-
-      <!-- Participation: count + bar (supporting, so smaller than the exam score) -->
-      <div class="w-full sm:w-72 space-y-3">
-        <div x-show="has('live')">
-          <div class="flex justify-between items-baseline gap-x-4 text-sm">
-            <span class="text-gray-500">One-on-one classes attended</span>
-            <span class="font-medium text-gray-800" x-text="liveStat[0] + ' of ' + liveStat[1]"></span>
-          </div>
-          <!-- ui-system progress markup (macro is static; width bound here) -->
-          <div class="mt-1.5 flex w-full h-1.5 bg-gray-200 rounded-full overflow-hidden" role="progressbar" aria-valuemin="0"
-               :aria-valuenow="liveStat[0]" :aria-valuemax="liveStat[1]" aria-label="One-on-one classes attended">
-            <div class="rounded-full bg-primary-600 transition-all duration-500" :style="'width:' + (liveStat[1] ? pct(liveStat) : '0%')"></div>
-          </div>
-        </div>
-        <div x-show="has('videos')">
-          <div class="flex justify-between items-baseline gap-x-4 text-sm">
-            <span class="text-gray-500">Video lessons watched</span>
-            <span class="font-medium text-gray-800" x-text="videoStat[0] + ' of ' + videoStat[1]"></span>
-          </div>
-          <!-- ui-system progress markup (macro is static; width bound here) -->
-          <div class="mt-1.5 flex w-full h-1.5 bg-gray-200 rounded-full overflow-hidden" role="progressbar" aria-valuemin="0"
-               :aria-valuenow="videoStat[0]" :aria-valuemax="videoStat[1]" aria-label="Video lessons watched">
-            <div class="rounded-full bg-primary-600 transition-all duration-500" :style="'width:' + (videoStat[1] ? pct(videoStat) : '0%')"></div>
-          </div>
-        </div>
+      <span x-show="s === 'one'" x-cloak class="min-w-0 max-sm:flex-1 truncate pe-2 text-sm font-medium text-gray-800" x-text="courseName('neet')"></span>
+      <!-- Dates (ui-system date picker, report chips at the bottom) -->
+      <div class="shrink-0 [&>div]:space-y-0">
+        {{ date_picker(name="rc-range", range=true, button_trigger=true, dropdown_align="right", max_date="2026-12-18", today="2026-12-18", presets=true, preset_set="report", placeholder="All time", padding_class="py-2 px-3", extra_classes="!font-normal [&>svg:first-child]:text-gray-500") }}
       </div>
-    </div>
-    <!-- Whole period empty (ui-system empty_state) -->
-    <div x-show="isEmpty" x-cloak class="mt-4">
-      {{ empty_state(title="No activity in these dates", description="No exams, one-on-one classes or video lessons in the selected dates. Pick another date range to see more.", icon="calendar-x-2", compact=true, wrap_card=false) }}
     </div>
   </div>
-  <!-- End profile + stats -->
+  <!-- End Page Header -->
+
+  <!-- Loading: the report's shape, so nothing jumps when it arrives -->
+  <div x-show="load === 'loading'" x-cloak role="status">
+    <span class="sr-only">Loading the report</span>
+    {% call skeleton_wrapper(animate="animate-pulse motion-reduce:animate-none", extra_classes="px-5 pt-4 pb-5") %}
+      <div class="flex justify-between items-center gap-x-4">
+        <div class="flex gap-x-2">{{ skeleton_item(width="w-36", height="h-6") }}{{ skeleton_item(width="w-28", height="h-6") }}</div>
+      </div>
+      <div class="mt-6 grid grid-cols-2 lg:grid-cols-4 border border-gray-200 rounded-xl overflow-hidden">
+        {% for i in range(0, 4) %}
+        <div class="-mt-px -ms-px p-4 border-t border-s border-gray-200 space-y-4">{{ skeleton_item(width="w-2/3", height="h-3") }}{{ skeleton_item(width="w-1/3", height="h-4") }}{{ skeleton_item(width="w-1/2", height="h-3") }}</div>
+        {% endfor %}
+      </div>
+      <div class="mt-9">{{ skeleton_item(width="w-44", height="h-3") }}</div>
+      <div class="mt-7 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-6">
+        {% for i in range(0, 3) %}
+        <div class="space-y-3">{{ skeleton_item(width="w-1/2", height="h-3") }}{{ skeleton_item(height="h-2") }}</div>
+        {% endfor %}
+      </div>
+      <div class="mt-10">{{ skeleton_item(width="w-16", height="h-3") }}</div>
+      <div class="mt-7 space-y-8">
+        {% for w in ["w-1/3", "w-1/4", "w-2/5", "w-1/3", "w-1/4"] %}
+        <div class="flex justify-between items-center gap-x-6">{{ skeleton_item(width=w, height="h-3") }}{{ skeleton_item(width="w-1/4", height="h-3") }}</div>
+        {% endfor %}
+      </div>
+    {% endcall %}
+  </div>
+
+  <!-- Nothing loaded -->
+  <div x-show="load === 'error'" x-cloak class="p-5" role="alert">
+    {{ load_error("Couldn't load the report", "Check your internet connection and try again.") }}
+  </div>
+
+  <!-- Whole period empty (ui-system empty_state) -->
+  <div x-show="ready && isEmpty" x-cloak class="p-5">
+    {{ empty_state(title="No activity yet", description="Exams, sessions, assignments and recorded classes show here once the student starts.", icon="calendar-x-2", compact=true, wrap_card=false) }}
+  </div>
 
   <!-- Two chips (date picker quick-chip style, as on WhatsApp usage): Academic performance (all exams) and Learning activities (one-on-one classes + videos) -->
-  <div x-show="!isEmpty" class="px-5 pt-3 pb-3 flex flex-wrap justify-between items-center gap-2">
+  <!-- Sticks to the top of the window on scroll, with a bottom line only while stuck. Changing a tab or filter while stuck goes back to the start of the list. -->
+  <div x-ref="barStart" aria-hidden="true"></div>
+  <div x-show="ready && !isEmpty" @scroll.window.passive="stuck = $refs.barStart.getBoundingClientRect().top < 0"
+       x-init="['view', 'actF', 'course'].forEach(k => $watch(k, () => { if (stuck) $nextTick(() => window.scrollTo(0, window.scrollY + $refs.barStart.getBoundingClientRect().top)) }))"
+       class="sticky -top-px z-30 bg-white border-b px-5 pt-3 pb-3 sm:min-h-[57px] flex flex-wrap justify-between items-center gap-x-4 gap-y-3 print:hidden" :class="stuck ? 'border-gray-200' : 'border-transparent'">
     <div class="flex flex-wrap gap-2" aria-label="Report sections">
     <button type="button" x-show="has('exams')" @click="view = 'academic'" :aria-pressed="(view === 'academic').toString()"
             class="py-1 px-3 rounded-full border text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" :class="view === 'academic' ? 'border-primary-600 bg-primary-50 text-primary-700' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'">Academic performance</button>
-    <button type="button" x-show="has('live') || has('videos')" @click="view = 'learning'" :aria-pressed="(view === 'learning').toString()"
+    <button type="button" @click="view = 'learning'" :aria-pressed="(view === 'learning').toString()"
             class="py-1 px-3 rounded-full border text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500" :class="view === 'learning' ? 'border-primary-600 bg-primary-50 text-primary-700' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'">Learning activities</button>
     </div>
-      <div x-show="view === 'learning'" class="-me-2 flex items-center gap-x-1 overflow-x-auto" aria-label="Show">
-        <button type="button" @click="actF = 'all'; actN = 20" :aria-pressed="(actF === 'all').toString()"
-                class="shrink-0 py-1.5 px-2 rounded-lg text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                :class="actF === 'all' ? 'text-gray-800 font-semibold' : 'text-gray-500 hover:text-gray-800'">All</button>
-        <span x-show="has('live')"><button type="button" @click="actF = 'class'; actN = 20" :aria-pressed="(actF === 'class').toString()"
-                class="shrink-0 py-1.5 px-2 rounded-lg text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                :class="actF === 'class' ? 'text-gray-800 font-semibold' : 'text-gray-500 hover:text-gray-800'">One-on-one classes</button></span>
-        <span x-show="has('videos')"><button type="button" @click="actF = 'video'; actN = 20" :aria-pressed="(actF === 'video').toString()"
-                class="shrink-0 py-1.5 px-2 rounded-lg text-sm whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                :class="actF === 'video' ? 'text-gray-800 font-semibold' : 'text-gray-500 hover:text-gray-800'">Video lessons</button></span>
-      </div>
+    <!-- Learning activities has one filter of its own -->
+    <div x-show="view === 'learning'" class="-ms-1 sm:ms-0 sm:-me-2 [&>div]:space-y-0 [&_.fixed]:!min-w-48">
+      {{ select(name="rc-activity", dropdown_within=".rc-card", options=activity_types, selected_value="all", x_options="activityTypes", x_model="actF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm font-medium whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
+    </div>
   </div>
 
-  <!-- Performance over time: one line of exam percentages, oldest → newest, with the trend in words above it.
-       Trend = average of the latest 3 exams vs the earlier ones (±3 points): Improving / Needs attention / Steady. -->
   <!-- Exams: copied from Preline "Payment History Table" (Data display › Order & Billing Tables).
        Columns Date / Payout method / Status / Amount / View → Exam / Attempted on / Result / Rank / expand.
        Each row opens that exam's detailed report (review_url); no inline details. Mobile: 2-line rows instead of labelled stacks. -->
-  <div x-show="!isEmpty && has('exams') && view === 'academic'">
-    <!-- Chart sits at the top of the Exams card (one card, not two) -->
-    <div x-show="series.length >= 2" class="px-5 pt-3 pb-5">
-    <div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
-      <h2 class="text-sm font-medium text-gray-800">Performance over time</h2>
-      <template x-if="trend">
-        <p class="relative group self-start sm:self-auto">
-          <span tabindex="0" class="inline-flex items-center gap-x-1 text-sm font-medium cursor-help rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:decoration-dotted [&>span:last-child]:underline-offset-4" :class="{ up: 'text-primary-700', down: 'text-red-600', flat: 'text-gray-800' }[trend?.kind]"
-                :aria-describedby="'rc-trend-tip'">
-            <span x-show="trend?.kind === 'up'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/></svg></span><span x-show="trend?.kind === 'down'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></svg></span><span x-show="trend?.kind === 'flat'"><svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></span>
-            <span x-text="{ up: 'Improving', down: 'Needs attention', flat: 'Steady' }[trend?.kind]"></span>
-          </span>
-          <!-- Tooltip (hover or keyboard focus) -->
-          <span id="rc-trend-tip" role="tooltip"
-                class="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity absolute z-10 top-full mt-2 start-0 sm:start-auto sm:end-0 py-2 px-3 bg-white border border-gray-200 text-xs text-gray-600 rounded-lg shadow-md whitespace-nowrap"
-                x-text="'Last 3 exams ' + trend?.a + '%, ' + (trend?.kind === 'flat' ? 'about the same as earlier (' + trend?.b + '%)' : (trend?.kind === 'up' ? 'up from ' : 'down from ') + trend?.b + '% earlier')"></span>
-        </p>
-      </template>
+  <div x-show="ready && !isEmpty && has('exams') && view === 'academic'" :class="ready && !isEmpty && has('exams') && 'print:!block'">
+    <!-- Stats: ui-system stats_group (Preline "Brand Badge KPI Grid"), one box. A stat shows only when the course has it.
+         A stat with nothing to open keeps the link's line empty, so the numbers stay level. -->
+    <div x-show="statKeys.length" class="px-5 pt-3 pb-5">
+      {% call stats_group(cols="", extra_attrs=':class="statCols"') %}
+        {% for k, title in [["exams", "Exams attempted"], ["classes", "One-on-one sessions attended"], ["assignments", "Assignments submitted"]] %}
+        {% set value %}<span x-text="stats.{{ k }}.done"></span>{% endset %}
+        {% set suffix %}<span x-text="'of ' + stats.{{ k }}.all"></span>{% endset %}
+        {% set action %}<button type="button" @click="openMissed('{{ k }}')" :class="!stats.{{ k }}.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.{{ k }}.word"></span></button>{% endset %}
+        {{ stats_group_item(title=title, value=value, suffix=suffix, action=action, extra_attrs='x-show="statKeys.includes(\'' + k + '\')" :class="statSpan(\'' + k + '\')"') }}
+        {% endfor %}
+        {% set value %}<span x-text="recorded.done"></span>{% endset %}
+        {% set action %}<button type="button" @click="viewRecorded()" :class="!recorded.any && 'invisible'" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:invisible">View classes</button>{% endset %}
+        {{ stats_group_item(title="Recorded classes watched", value=value, action=action, extra_attrs='x-show="statKeys.includes(\'recorded\')" :class="statSpan(\'recorded\')"') }}
+      {% endcall %}
     </div>
 
-    <div x-ref="chart" class="relative mt-4 h-[200px]"
-         x-init="cw = $el.clientWidth" @resize.window="cw = $el.clientWidth" x-effect="view; course; $nextTick(() => cw = $refs.chart.clientWidth)"
-         @mousemove="hover($event)" @mouseleave="hov = null" role="img"
-         :aria-label="'Exam scores over time: ' + series.map(d => d.e.title + ' ' + d.v + '%').join(', ')">
-      <div x-html="chartSvg"></div>
-      <!-- Tooltip -->
-      <div x-show="hov !== null" x-cloak class="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full -mt-3 py-2 px-3 bg-white border border-gray-200 rounded-lg shadow-md whitespace-nowrap"
-           :style="hov !== null && ('left:' + Math.min(Math.max(cx(hov), 90), cw - 90) + 'px; top:' + cy(series[hov].v) + 'px')">
-        <p class="text-xs font-medium text-gray-800" x-text="hov !== null && series[hov].e.title"></p>
-        <p class="text-xs text-gray-500"><span class="font-medium text-gray-800" x-text="hov !== null && series[hov].v + '%'"></span> <span x-text="hov !== null && '· ' + series[hov].e.date"></span></p>
-      </div>
+    <!-- Subject-wise performance: three in a row under the stats, no borders (a gray background on hover shows they open), lowest first (Preline progress with a title label).
+         The first 6 show, View all opens the rest; print shows all. Each card opens the exams behind its number. Hidden with fewer than two subjects. -->
+    <div x-show="load === 'part' || load === 'part_busy'" x-cloak class="pb-5">
+      <h2 class="px-5 pt-2 pb-2 leading-9 text-sm font-medium text-gray-800">Subject-wise performance</h2>
+      <div x-show="load === 'part_busy'">{{ part_skeleton() }}</div>
+      <div x-show="load === 'part'">{{ load_error("Couldn't load subjects", "Everything else on this page has loaded.") }}</div>
     </div>
+    <div x-show="load === 'ok' && subjects.length > 1" class="pb-5" x-data="{ all: false }" x-init="['subjF', 'course', 's', 'from', 'to'].forEach(k => $watch(k, () => all = false))">
+      <div class="px-5 pt-2 pb-2 flex justify-between items-center gap-x-4">
+        <div class="min-w-0 flex flex-wrap items-baseline gap-x-2">
+          <h2 class="text-sm font-medium text-gray-800">Subject-wise performance</h2>
+          <span class="text-[13px] leading-5 text-gray-500 whitespace-nowrap" x-text="((printing || subjF === 'all') ? '' : subjShown.length + ' of ') + subjects.length + ' subjects'"></span>
+        </div>
+        <div class="shrink-0 -me-2 print:hidden">
+          {{ select(name="rc-subject-level", dropdown_within=".rc-card", options=subject_types, selected_value="all", x_model="subjF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm font-medium whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
+        </div>
+      </div>
+      <div x-show="!subjShown.length" x-cloak>
+        {% set subject_none %}<span x-text="subjNone"></span>{% endset %}
+        {{ empty_state(title=subject_none | safe, description="Pick another option to see more subjects.", icon="clipboard-list", compact=true, wrap_card=false) }}
+      </div>
+      <div x-show="subjShown.length" id="rc-subjects" class="px-5 grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-x-6 gap-y-2">
+        <template x-for="(x, i) in subjShown" :key="x.name">
+          <button type="button" @click="openSubject(x)" aria-haspopup="dialog" :class="i >= 6 && !all ? 'hidden print:flex' : 'flex'"
+                  class="group/subj w-[calc(100%+1.5rem)] -mx-3 px-3 py-3 flex-col justify-between gap-y-2.5 text-start text-sm rounded-lg hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 break-inside-avoid">
+            <span class="w-full flex items-start gap-x-2">
+              <span class="grow min-w-0 truncate print:whitespace-normal font-medium text-gray-800" :title="x.name" x-text="x.name"></span>
+              <span class="shrink-0 font-semibold" :class="subjColor(x)" x-text="x.pct + '%'"></span>
+              <svg class="shrink-0 mt-0.5 size-4 text-gray-400 group-hover/subj:text-gray-700 print:hidden" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+            </span>
+            <span class="flex w-full h-2 bg-gray-200 rounded-full overflow-hidden [print-color-adjust:exact]" aria-hidden="true">
+              <span class="rounded-full [print-color-adjust:exact]" :class="barColor(x.pct)" :style="'width:' + x.pct + '%'"></span>
+            </span>
+          </button>
+        </template>
+      </div>
+      <button type="button" x-show="subjShown.length > 6" @click="all = !all" aria-controls="rc-subjects" :aria-expanded="all.toString()"
+              class="mx-5 mt-3 text-[13px] leading-5 font-medium text-primary-700 hover:text-primary-800 underline underline-offset-4 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:hidden"
+              x-text="all ? 'Show less' : 'View all ' + subjShown.length + ' subjects'"></button>
     </div>
 
-    <!-- Header Grid (mobile: one label, desktop: column headings) -->
-      <div class="md:hidden py-2.5 px-5 bg-gray-50 border-b border-gray-200" :class="series.length >= 2 ? 'border-t' : 'mt-2 border-t'"><p class="text-[13px] font-medium text-gray-600">Exams</p></div>
-      <div x-show="exams.length" class="hidden md:grid md:grid-cols-12 md:gap-6 py-2.5 px-5 bg-gray-50 border-b border-gray-200" :class="series.length >= 2 ? 'border-t' : 'mt-2 border-t'">
-        <div class="col-span-4"><p class="text-[13px] font-medium text-gray-600">Exam</p></div>
-        <div class="col-span-2"><p class="text-[13px] font-medium text-gray-600">Attempted on</p></div>
-        <div class="col-span-3"><p class="text-[13px] font-medium text-gray-600">Result</p></div>
-        <div class="col-span-2"><p class="text-[13px] font-medium text-gray-600">Rank</p></div>
-        <div class="col-span-1"></div>
+    <!-- List title and result filter (filters the list only, not the stats) -->
+    <div x-show="exams.length" class="px-5 pt-2 pb-2 flex justify-between items-center gap-x-4">
+      <h2 class="text-sm font-medium text-gray-800">Exams</h2>
+      <div class="-me-2 print:hidden">
+        {{ select(name="rc-result", dropdown_within=".rc-card", options=result_types, selected_value="all", x_model="resF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm font-medium whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
       </div>
-      <!-- End Header Grid -->
+    </div>
 
     <!-- Empty -->
     <div x-show="!exams.length && from" x-cloak>
@@ -390,18 +614,24 @@ permalink: /testpress/public_report_card/
       {{ empty_state(title="No exams taken yet", description="Exams show here with score and rank once they're taken.", icon="clipboard-list", compact=true, wrap_card=false) }}
     </div>
 
-    <!-- Scrolls on its own below the column headers (tablet/desktop), filling the window like Learning activities.
-         Phones scroll the page. -->
-    <div x-show="exams.length" x-effect="course; s; from; to; $el.scrollTop = 0; $nextTick(() => $el._fit && $el._fit())"
-         x-init="$el._fit = () => { $el.style.maxHeight = innerWidth < 640 ? '' : Math.max(320, innerHeight - ($el.getBoundingClientRect().top + scrollY) - 40) + 'px' };
-                 addEventListener('resize', $el._fit); $watch('view', () => $nextTick($el._fit)); $nextTick($el._fit)"
-         class="px-5 pt-2 pb-1 sm:overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300">
+    <div x-show="exams.length && !shown.length" x-cloak>
+      {{ empty_state(title="No exams with this result", description="Pick another result to see more exams.", icon="clipboard-list", compact=true, wrap_card=false) }}
+    </div>
 
-      <template x-for="e in exams.slice(0, examN)" :key="e.id">
-        <div class="-mx-2 px-2 rounded-lg hover:bg-gray-50">
+    <!-- Scrolls with the page, like Learning activities; only the tabs and filters stay at the top -->
+    <div x-show="shown.length" class="pb-5">
+      <!-- Column headings -->
+      <div class="hidden md:grid grid-cols-12 gap-x-6 py-2.5 px-5 bg-gray-50 border-y border-gray-200">
+        <p class="col-span-4 text-[13px] font-medium text-gray-600">Exam</p>
+        <p class="col-span-2 text-[13px] font-medium text-gray-600">Attempted on</p>
+        <p class="col-span-3 text-[13px] font-medium text-gray-600">Result</p>
+        <p class="col-span-2 text-[13px] font-medium text-gray-600">Rank</p>
+      </div>
+      <template x-for="e in shown.slice(0, examN)" :key="e.id">
+        <div>
           <!-- Row -->
           <a :href="e.review || '#'" target="_blank" :aria-label="'View report for ' + e.title + ' (opens in a new tab)'"
-             class="group/row w-full py-3 grid grid-cols-12 items-center gap-x-6 gap-y-1 text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded-lg">
+             class="group/row w-full py-3 px-5 grid grid-cols-12 items-center gap-x-6 gap-y-1 text-start hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
             <div class="col-span-11 md:col-span-4 min-w-0">
               <p class="text-sm font-medium text-gray-800 truncate" x-text="e.title"></p>
             </div>
@@ -409,15 +639,15 @@ permalink: /testpress/public_report_card/
             
             <!-- Mobile: date, result and rank on one line -->
             <p class="md:hidden col-span-12 text-sm text-gray-600">
-              <span x-text="e.date + ' · '"></span>
-              <span class="font-medium text-gray-800" x-text="ep(e) + '%'"></span>
+              <span x-text="rcDate(e.date) + ' · '"></span>
+              <span class="font-medium" :class="levelColor(e)" x-text="ep(e) + '%'"></span>
               <span x-text="' · ' + em(e) + ' · Rank ' + e.rank + ' of ' + e.of"></span>
             </p>
             <div class="hidden md:block col-span-2">
-              <p class="text-sm text-gray-600 whitespace-nowrap" x-text="e.date"></p>
+              <p class="text-sm text-gray-600 whitespace-nowrap" x-text="rcDate(e.date)"></p>
             </div>
             <div class="hidden md:block col-span-3">
-              <p class="flex items-center gap-x-2 text-sm whitespace-nowrap"><span class="font-medium text-gray-800" x-text="ep(e) + '%'"></span><span class="text-xs text-gray-500" x-text="'· ' + em(e)"></span></p>
+              <p class="flex items-center gap-x-2 text-sm whitespace-nowrap"><span class="font-medium" :class="levelColor(e)" x-text="ep(e) + '%'"></span><span class="text-xs text-gray-500" x-text="'· ' + em(e)"></span></p>
             </div>
             <div class="hidden md:block col-span-2">
               <p class="text-sm whitespace-nowrap"><span class="text-gray-800" x-text="e.rank"></span> <span class="text-gray-500" x-text="'of ' + e.of"></span></p>
@@ -427,95 +657,107 @@ permalink: /testpress/public_report_card/
           </a>
         </div>
       </template>
-      <!-- Auto-load at the end of the list (same spinner as Learning activities) -->
-      <div x-show="exams.length > examN" x-data="{ busy: false }"
-           x-init="new IntersectionObserver(es => { if (es[0].isIntersecting && !busy && exams.length > examN) { busy = true; setTimeout(() => { examN += 10; busy = false }, 600) } },
-                                            { root: innerWidth < 640 ? null : $el.closest('.sm\\:overflow-y-auto'), rootMargin: '0px 0px 40px 0px' }).observe($el)"
-           class="py-3 flex justify-center items-center gap-x-2 text-sm text-gray-500" role="status" aria-live="polite">
-        <span class="animate-spin inline-block size-4 border-2 border-current border-t-transparent text-primary-600 rounded-full" aria-hidden="true"></span>
-        <span>Loading more</span>
+      <!-- Infinite scroll, same as Learning activities: 10 more each time this comes into view. Skeleton shaped like three rows. -->
+      <div x-show="shown.length > examN" class="print:hidden" role="status"
+           x-data="{ busy: false }"
+           x-init="const io = new IntersectionObserver(es => {
+                     if (!es[es.length - 1].isIntersecting || busy) return;
+                     busy = true; const k = [resF, course, s].join();
+                     setTimeout(() => { if (k === [resF, course, s].join()) examN += 10; busy = false; $nextTick(() => { io.unobserve($el); io.observe($el) }) }, 800);
+                   }); io.observe($el)">
+        <span class="sr-only">Loading more exams</span>
+        {% call skeleton_wrapper(animate="animate-pulse motion-reduce:animate-none") %}
+          {% for w in ["w-2/3", "w-1/2", "w-3/5"] %}
+          <div class="px-5 py-3 grid grid-cols-12 items-center gap-x-6 gap-y-3 md:h-11">
+            <div class="col-span-11 md:col-span-4">{{ skeleton_item(width=w, height="h-3") }}</div>
+            <div class="col-span-8 md:col-span-2">{{ skeleton_item(width="w-20", height="h-3") }}</div>
+            <div class="hidden md:block col-span-3">{{ skeleton_item(width="w-24", height="h-3") }}</div>
+            <div class="hidden md:block col-span-2">{{ skeleton_item(width="w-16", height="h-3") }}</div>
+          </div>
+          {% endfor %}
+        {% endcall %}
       </div>
 
     </div>
   </div>
 
-  <!-- Learning activities: one timeline, newest first, grouped by day. Copied from Testpress Settings › Event Logs
-       (src/testpress/events/list/event_timeline.html): day dot + date, grey icon circles on a dashed line, a plain sentence,
-       then a small muted line. Filter (text tabs as on WhatsApp logs): All / One-on-one classes / Video lessons. -->
-  <div x-show="!isEmpty && (has('live') || has('videos')) && view === 'learning'">
+  <!-- Learning activities: one timeline, newest first, date headings with a plain list under each (no connector lines):
+       small gaps inside a day, a larger one between days. Each item is one plain sentence with a small type line under it. -->
+  <div x-show="ready && !isEmpty && view === 'learning'" class="break-before-page" :class="ready && !isEmpty && 'print:!block'">
+    <h2 class="hidden print:block break-after-avoid px-5 pt-6 text-sm font-medium text-gray-800">Learning activities</h2>
+    <div x-show="load === 'part_busy'" x-cloak>{{ part_skeleton(6) }}</div>
+    <div x-show="load === 'part'" x-cloak>{{ load_error("Couldn't load learning activities", "Exams are still available under Academic performance.") }}</div>
 
-    <div x-show="!activity.length" x-cloak>
-      {{ empty_state(title="No classes or video lessons in these dates", description="One-on-one classes and video lessons show here once they happen.", icon="calendar-x-2", compact=true, wrap_card=false) }}
+    <div x-show="load === 'ok' && !activity.length && from" x-cloak>
+      {{ empty_state(title="No activity in these dates", description="Pick other dates to see more activity.", icon="clipboard-list", compact=true, wrap_card=false) }}
+    </div>
+    <div x-show="load === 'ok' && !activity.length && !from" x-cloak>
+      {{ empty_state(title="No activity here yet", description="Exams, sessions, assignments and recorded classes show here.", icon="clipboard-list", compact=true, wrap_card=false) }}
     </div>
 
-    <!-- Scrolls on its own (tablet/desktop) and fills the window down to the bottom edge, so there's no empty space
-         below the card and the page stays put. Phones scroll the page. Preline's thin scrollbar. -->
-    <div x-show="activity.length" x-effect="actF; course; s; $el.scrollTop = 0"
-         x-init="const fit = () => { $el.style.maxHeight = innerWidth < 640 ? '' : Math.max(320, innerHeight - ($el.getBoundingClientRect().top + scrollY) - 40) + 'px' };
-                 addEventListener('resize', fit); $watch('view', () => $nextTick(fit)); $nextTick(fit)"
-         class="px-5 pt-3 pb-5 sm:px-6 sm:overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300">
+    <!-- Scrolls with the page; Show more adds older activities underneath -->
+    <div x-show="load === 'ok' && activity.length" class="rc-timeline px-5 pt-3 pb-5">
       <template x-for="day in actDays" :key="day.date">
-        <div>
-          <!-- Day -->
-          <div class="relative pb-1 after:absolute after:top-4 after:bottom-0 after:start-4 after:w-px after:bg-gray-300 after:-translate-x-1/2">
-            <div class="w-full flex gap-x-4">
-              <span class="relative z-[1] flex shrink-0 justify-center items-center w-8"><span class="size-2 bg-white border border-gray-300 rounded-full"></span></span>
-              <span class="text-xs text-gray-500" x-text="day.label"></span>
-            </div>
-          </div>
+        <div class="pb-6 last-of-type:pb-0">
+          <!-- Date heading -->
+          <h3 class="pb-2 break-after-avoid text-[13px] font-semibold text-gray-800" x-text="day.label"></h3>
           <!-- Items -->
           <template x-for="(x, i) in day.items" :key="x.kind + x.id">
-            <div class="relative pt-3 pb-5 after:absolute after:top-11 after:bottom-0 after:start-4 after:w-px after:border-s after:border-dashed after:border-gray-300 after:-translate-x-1/2"
-                 :class="i === day.items.length - 1 && 'after:hidden'">
-              <div class="w-full flex gap-x-4">
-                <span class="relative z-[1] flex shrink-0 justify-center items-center size-8 rounded-full"
-                      :class="x.kind === 'class' && !x.att ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-500'">
-                  <span x-show="x.kind === 'class' && x.att"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
-                  <span x-show="x.kind === 'class' && !x.att"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.66 6H14a2 2 0 0 1 2 2v2.5l5.248-3.062A.5.5 0 0 1 22 7.87v8.196"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2"/><path d="m2 2 20 20"/></svg></span>
-                  <span x-show="x.kind === 'video'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>
+            <!-- One dashed line runs through every day, breaking only at the icons and date headings; it stops at the last item, or runs on to the loader.
+                 before = date to the day's first icon, after = icon to the next icon or the next date. -->
+            <div class="relative py-2.5 break-inside-avoid before:absolute before:-top-1 before:h-2.5 before:start-4 before:border-s before:border-dashed before:border-gray-300 before:-translate-x-1/2 after:absolute after:top-[46px] after:start-4 after:border-s after:border-dashed after:border-gray-300 after:-translate-x-1/2"
+                 :class="[i > 0 && 'before:hidden', i < day.items.length - 1 ? 'after:-bottom-1.5' : (!day.last ? 'after:-bottom-5' : activity.length > actN ? 'after:-bottom-5 print:after:hidden' : 'after:hidden')]">
+              <div class="w-full flex gap-x-4 sm:gap-x-3">
+                <span class="flex shrink-0 justify-center items-center size-8 rounded-full bg-gray-100 text-gray-500" aria-hidden="true">
+                  <span x-show="icon(x) === 'exam'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg></span>
+                  <span x-show="icon(x) === 'practice'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></span>
+                  <span x-show="icon(x) === 'one'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+                  <span x-show="icon(x) === 'live'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
+                  <span x-show="icon(x) === 'assignment'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/></svg></span>
+                  <span x-show="icon(x) === 'video'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>
                 </span>
-                <div class="grow min-w-0 mt-1 space-y-1">
-                  <!-- Sentence -->
-                  <p class="text-sm">
-                    <template x-if="x.kind === 'class'">
-                      <span><span :class="x.att ? 'text-gray-500' : 'text-red-600'" x-text="x.att ? 'Attended' : 'Missed'"></span>
-                        <span class="font-medium text-gray-800" x-text="x.title"></span><span x-show="x.att" class="text-gray-500" x-text="' for ' + x.att + ' of ' + x.dur + ' min'"></span></span>
-                    </template>
-                    <template x-if="x.kind === 'video'">
-                      <span><span class="text-gray-500" x-text="x.w >= 90 ? 'Watched' : 'Watched ' + x.w + '% of'"></span>
-                        <span class="font-medium text-gray-800" x-text="x.title"></span></span>
-                    </template>
-                  </p>
-                  <!-- Meta -->
-                  <div class="flex flex-wrap items-center gap-x-3 text-xs text-gray-500">
-                    <span x-text="(x.kind === 'class' ? x.time + ' · One-on-one class with ' + x.by : 'Video lesson') + (key === 'all' ? ' · ' + courseName(x.course) : '')"></span>
-                    
-                  </div>
-                  <!-- Mobile: the same button under the details -->
-                  <button type="button" x-show="x.kind === 'class' && x.sum" @click="openSummary(x)"
-                          class="sm:hidden mt-1.5 inline-flex items-center gap-x-1.5 text-[13px] font-medium text-gray-800 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:underline-offset-4 [&>span:last-child]:decoration-gray-300 hover:[&>span:last-child]:decoration-gray-800">
-                    <span class="text-primary-600"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span><span>View AI summary</span>
-                  </button>
+                <!-- Icon, time and the first line of the sentence share one line; time has its own column (Basecamp); phones have no room, so it stays in the line under the sentence -->
+                <span class="hidden sm:block shrink-0 w-20 lg:w-28 mt-[5px] text-xs leading-6 text-gray-500 tabular-nums" x-text="x.time"></span>
+                <div class="grow min-w-0 pt-1">
+                  <!-- Short sentence: Took <exam> and scored 612/720 (85%). -->
+                  <p class="text-sm leading-6 text-gray-500"><span x-text="said(x)[0]"></span>
+                    <!-- Exam name opens the result in a new tab, class name opens its AI summary (modal); plain text when there is nothing to open -->
+                    <span x-show="!hasResult(x) && !x.sum" class="font-medium text-gray-800" x-text="x.title"></span><a x-show="hasResult(x)" :href="x.review || '#'" target="_blank" :aria-label="'View result of ' + x.title + ' (opens in a new tab)'"
+                       class="group/exam relative font-medium text-primary-700 hover:text-primary-800 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span class="underline underline-offset-4" x-text="x.title"></span>&nbsp;<svg class="inline size-3.5 -mt-0.5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg><span role="tooltip" class="pointer-events-none invisible opacity-0 group-hover/exam:visible group-hover/exam:opacity-100 group-focus-visible/exam:visible group-focus-visible/exam:opacity-100 transition-opacity absolute z-10 bottom-full start-1/2 -translate-x-1/2 mb-1 py-1 px-2 bg-gray-900 text-xs leading-4 font-medium text-white rounded-md shadow-sm whitespace-nowrap">View result</span></a><a x-show="x.sum" href="#" role="button" @click.prevent="openSummary(x)" @keydown.space.prevent="openSummary(x)" :aria-label="'View AI summary of ' + x.title"
+                       class="group/sum relative font-medium text-primary-700 hover:text-primary-800 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span class="underline underline-offset-4" x-text="x.title"></span>&nbsp;<svg class="inline size-3.5 -mt-0.5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg><span role="tooltip" class="pointer-events-none invisible opacity-0 group-hover/sum:visible group-hover/sum:opacity-100 group-focus-visible/sum:visible group-focus-visible/sum:opacity-100 transition-opacity absolute z-10 bottom-full start-1/2 -translate-x-1/2 mb-1 py-1 px-2 bg-gray-900 text-xs leading-4 font-medium text-white rounded-md shadow-sm whitespace-nowrap">View AI summary</span></a><span x-text="said(x)[1]"></span><span class="font-medium text-gray-800" x-text="said(x)[2]"></span><span x-text="said(x)[3]"></span></p>
+                  <!-- Type · time · course · video progress -->
+                  <p class="hidden sm:block text-[13px] leading-5 text-gray-500" x-text="meta(x)"></p>
+                  <p class="sm:hidden text-[13px] leading-5 text-gray-500" x-text="meta(x, true)"></p>
                 </div>
-                <!-- AI summary: grey underlined link at the end of the row (same style as Show more) -->
-                <button type="button" x-show="x.kind === 'class' && x.sum" @click="openSummary(x)"
-                        class="hidden sm:inline-flex shrink-0 self-start mt-1 items-center gap-x-1.5 text-[13px] font-medium text-gray-800 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&>span:last-child]:underline [&>span:last-child]:underline-offset-4 [&>span:last-child]:decoration-gray-300 hover:[&>span:last-child]:decoration-gray-800">
-                  <span class="text-primary-600"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span><span>View AI summary</span>
-                </button>
               </div>
             </div>
           </template>
         </div>
       </template>
 
-      <!-- Auto-load: when this reaches view inside the list (or the page on phones), show the Preline spinner
-           briefly, then add the next 20. Stops when everything is shown. -->
-      <div x-show="activity.length > actN" x-data="{ busy: false }"
-           x-init="new IntersectionObserver(es => { if (es[0].isIntersecting && !busy && activity.length > actN) { busy = true; setTimeout(() => { actN += 20; busy = false }, 600) } },
-                                            { root: innerWidth < 640 ? null : $el.closest('.sm\\:overflow-y-auto'), rootMargin: '0px 0px 40px 0px' }).observe($el)"
-           class="py-3 flex justify-center items-center gap-x-2 text-sm text-gray-500" role="status" aria-live="polite">
-        <span class="animate-spin inline-block size-4 border-2 border-current border-t-transparent text-primary-600 rounded-full" aria-hidden="true"></span>
-        <span>Loading more</span>
+      <!-- Infinite scroll: latest 10 first, 10 more each time this comes into view. ui-system skeleton shaped like a date and three rows.
+           It is observed again after every load, so it keeps going when it is still on screen. -->
+      <div x-show="activity.length > actN" class="print:hidden" role="status"
+           x-data="{ busy: false }"
+           x-init="const io = new IntersectionObserver(es => {
+                     if (!es[es.length - 1].isIntersecting || busy) return;
+                     busy = true; const k = [actF, course, s].join();
+                     setTimeout(() => { if (k === [actF, course, s].join()) actN += 10; busy = false; $nextTick(() => { io.unobserve($el); io.observe($el) }) }, 800);
+                   }); io.observe($el)">
+        <span class="sr-only">Loading more activities</span>
+        {% call skeleton_wrapper(animate="animate-pulse motion-reduce:animate-none") %}
+          <div class="h-5 mb-2 flex items-center">{{ skeleton_item(width="w-20", height="h-3") }}</div>
+          {% for w in [["w-3/5", "w-2/5"], ["w-1/2", "w-1/3"], ["w-2/3", "w-2/5"]] %}
+          <div class="py-2.5 flex gap-x-4 sm:gap-x-3">
+            {{ skeleton_item(width="w-8", height="h-8", extra_classes="shrink-0") }}
+            <div class="hidden sm:block shrink-0 w-20 lg:w-28 mt-2.5">{{ skeleton_item(width="w-12", height="h-2.5") }}</div>
+            <div class="grow max-w-lg pt-2.5 space-y-3">
+              {{ skeleton_item(width=w[0], height="h-3") }}
+              {{ skeleton_item(width=w[1], height="h-2.5") }}
+            </div>
+          </div>
+          {% endfor %}
+        {% endcall %}
       </div>
     </div>
   </div>
@@ -523,6 +765,60 @@ permalink: /testpress/public_report_card/
 
   </div>
   <!-- End Card -->
+
+  <!-- What was missed or not submitted (ui-system drawer), opened from the stats. Follows the course and date filters. -->
+  {% set missed_title %}<span x-text="stats[behind].title"></span>{% endset %}
+  {% call drawer(id="rc-missed", size="filter", title=missed_title | safe) %}
+    <ul class="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-y-5">
+      <template x-for="(x, i) in stats[behind].list" :key="behind + i">
+        <li class="flex justify-between items-start gap-x-4">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-gray-800" x-text="x.title"></p>
+            <p x-show="key === 'all'" class="text-[13px] leading-5 text-gray-500" x-text="courseName(x.course)"></p>
+            <p x-show="x.extra" class="text-[13px] leading-5 text-gray-500" x-text="x.extra"></p>
+          </div>
+          <span x-show="x.date" class="shrink-0 text-[13px] leading-5 text-gray-500" x-text="x.date && rcDate(x.date)"></span>
+        </li>
+      </template>
+    </ul>
+  {% endcall %}
+
+  <!-- How a subject's number is made (ui-system drawer): the average, an arrow if it is going up or down, then the recent exams it is from (5 at most), newest first -->
+  {% set subject_title %}<span x-text="subj.name"></span>{% endset %}
+  {% call drawer(id="rc-subject", size="filter", title=subject_title | safe) %}
+    <div class="flex-1 overflow-y-auto px-6 py-5">
+      <div class="flex items-center gap-x-1.5 text-sm text-gray-800">
+        <span class="text-lg font-semibold" :class="subjColor(subj)" x-text="subj.pct + '%'"></span>
+        <!-- Arrow up = improving, down = going down; nothing when steady or with fewer than 4 exams -->
+        <span x-show="['up', 'down'].includes(subjTrend?.kind)" :class="subjTrend?.kind === 'up' ? 'text-green-700' : 'text-red-600'" :title="subjTrend?.word">
+          <svg class="shrink-0 size-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="subjTrend?.kind === 'up' ? 'M16 7h6v6M22 7l-8.5 8.5-5-5L2 17' : 'M16 17h6v-6M22 17l-8.5-8.5-5 5L2 7'"/></svg>
+          <span class="sr-only" x-text="subjTrend?.word"></span>
+        </span>
+        <span class="ms-0.5" x-text="subj.exams.length === 1 ? 'in 1 exam' : 'average across ' + (subj.more ? 'the recent ' : '') + subj.exams.length + ' exams'"></span>
+      </div>
+      <ul class="mt-3 flex flex-col">
+        <template x-for="x in subj.exams" :key="x.id">
+          <li>
+            <a :href="x.review || '#'" target="_blank" :aria-label="'View report for ' + x.title + ' (opens in a new tab)'"
+               class="group/sx block -mx-3 px-3 py-3 rounded-lg hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+              <div class="flex items-start gap-x-2 text-sm font-medium text-gray-800">
+                <p class="grow min-w-0" x-text="x.title"></p>
+                <p class="shrink-0" x-text="p(x.marks, x.total) + '%'"></p>
+                <svg class="shrink-0 mt-0.5 size-4 text-gray-400 group-hover/sx:text-gray-700" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+              </div>
+              <div class="mt-2 flex w-full h-2 bg-gray-200 rounded-full overflow-hidden" aria-hidden="true">
+                <div class="rounded-full" :class="barColor(p(x.marks, x.total))" :style="'width:' + p(x.marks, x.total) + '%'"></div>
+              </div>
+              <div class="mt-1.5 flex justify-between gap-x-4 text-[13px] leading-5 text-gray-500">
+                <p x-text="rcDate(x.date)"></p>
+                <p class="shrink-0" x-text="x.marks + ' of ' + x.total + ' marks'"></p>
+              </div>
+            </a>
+          </li>
+        </template>
+      </ul>
+    </div>
+  {% endcall %}
 
   <!-- AI summary of one one-on-one class (ui-system modal): class facts, then the shared Fermion AI Summary card (live_classes/includes/ai_summary.html) -->
   {% call modal(id="rc-class-summary", title="AI summary", title_x_text="sel ? 'AI summary of ' + sel.title : 'AI summary'", size="lg", confirm_text="", cancel_text="", show_cancel=false) %}
