@@ -1,0 +1,62 @@
+{% from "../../../ui-system/components/drawer.html" import drawer %}
+{% from "../../../ui-system/components/button.html" import button %}
+{% from "../../../ui-system/components/skeleton.html" import skeleton_wrapper, skeleton_item %}
+
+{# Side panel for leaked device blocking (Leak Hunter in the PRD; a "leaked device" is a leaked Widevine device file). Written for people who aren't technical. Read-only: we run it for every account, so there is nothing to change.
+   Order: what it does, the total, recent activity. #}
+{% call drawer(id="leaks", title="Leaked device blocking") %}
+<div @open-drawer-leaks.window="opened()" class="flex-1 overflow-y-auto p-6">
+  <p class="text-sm leading-6 text-gray-600">Every phone has a unique ID that lets it play protected videos. Sometimes an ID leaks online, and people copy it to steal videos. We find these leaked IDs and block them automatically.</p>
+
+  <template x-if="state === 'loading'">
+    <div aria-busy="true" aria-label="Loading">
+      {% call skeleton_wrapper(extra_classes="mt-6 space-y-8") %}
+        {{ skeleton_item(height="h-28", rounded="rounded-xl") }}
+        <div class="space-y-4">{{ skeleton_item(width="w-32") }}{{ skeleton_item(height="h-44", rounded="rounded-lg") }}</div>
+      {% endcall %}
+    </div>
+  </template>
+
+  <template x-if="state === 'error'">
+    <div class="mt-6 rounded-xl bg-gray-50 px-5 py-10 text-center" role="alert">
+      <p class="text-sm font-medium text-gray-900">We couldn’t load the numbers</p>
+      <p class="mt-1 text-sm text-gray-600">Leaked devices are still being blocked.</p>
+      <div class="mt-4">{{ button(text="Try again", variant="secondary", size="sm", icon="rotate-cw", extra_attrs='@click="retry()"') }}</div>
+    </div>
+  </template>
+
+  <template x-if="state === 'first'">
+    <div class="mt-6 rounded-xl bg-gray-50 px-5 py-10 text-center">
+      <p class="text-sm font-medium text-gray-900">The first check is still running</p>
+      <p class="mt-1 text-sm text-gray-600">Leaked devices we block will show here.</p>
+    </div>
+  </template>
+
+  <template x-if="hasData">
+    <div>
+      <div class="mt-6 rounded-xl bg-gray-50 p-5">
+        <p class="text-4xl font-semibold leading-none tracking-tight text-gray-900" x-text="total"></p>
+        <p class="mt-2.5 text-sm text-gray-600">leaked devices blocked across TPStreams</p>
+      </div>
+
+      <div class="mt-8 flex items-center justify-between gap-x-4">
+        <h4 class="text-sm font-medium text-gray-700"><span x-text="blocked"></span> blocked in <span x-text="days"></span> days</h4>
+        <fieldset class="inline-flex shrink-0 rounded-lg bg-gray-100 p-0.5">
+          <legend class="sr-only">Period</legend>
+          {% for d in [7, 28] %}
+          <label class="cursor-pointer whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-600" :class="days === {{ d }} ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'">
+            <input type="radio" name="leaks-period" value="{{ d }}" class="sr-only" :checked="days === {{ d }}" @change="days = {{ d }}">{{ d }} days
+          </label>
+          {% endfor %}
+        </fieldset>
+      </div>
+      <div x-show="blocked > 0" class="mt-3 h-[200px]" role="img" :aria-label="chartSummary"><div id="leaks-chart"></div></div>
+      <div x-show="blocked === 0" class="mt-4 flex h-[200px] flex-col items-center justify-center rounded-xl bg-gray-50 px-5 text-center">
+        <p class="text-sm font-medium text-gray-900">No leaked devices found in the last <span x-text="days"></span> days</p>
+        <p class="mt-1 text-sm text-gray-600">We’re still checking.</p>
+      </div>
+      <p class="mt-3 text-[13px] text-gray-500">We checked the web <span x-text="scans"></span> times in <span x-text="days"></span> days. <span class="inline-block">Last check: <time :datetime="lastScan.toISOString()" x-text="lastScanLabel"></time></span></p>
+    </div>
+  </template>
+</div>
+{% endcall %}

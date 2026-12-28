@@ -1,0 +1,104 @@
+<script>
+  /* Leaked device blocking (Leak Hunter) prototype. All numbers are sample data.
+     Devices blocked = new block records in the period (staff + automatic).
+     Completed scans = successful scan runs, without manual uploads. */
+  document.addEventListener('alpine:init', () => {
+    // New blocks per day, oldest first; the last one is today
+    const DAILY = {
+      active: [0, 2, 1, 0, 0, 3, 1, 0, 0, 4, 2, 0, 1, 0, 0, 2, 5, 1, 0, 0, 1, 2, 0, 1, 3, 0, 2, 1],
+      quiet:  [0, 2, 1, 0, 0, 3, 1, 0, 0, 4, 2, 0, 1, 0, 0, 2, 5, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+    };
+    const SCANS = { 7: 28, 28: 111 };
+    const FONT = 'Inter, ui-sans-serif, system-ui';
+    let chart = null; // kept out of Alpine's state: ApexCharts breaks inside a proxy
+
+    Alpine.data('leakProtection', () => ({
+      state: window.protoGet('leaks'),
+      days: window.protoGet('leaks') === 'quiet' ? 7 : 28,
+      total: 148, // every block record so far
+      lastScan: new Date(Date.now() - 134 * 60000),
+
+      init() {
+        window.addEventListener('shield-proto', (e) => {
+          if (e.detail.key !== 'leaks') return;
+          this.state = e.detail.id;
+          this.days = e.detail.id === 'quiet' ? 7 : 28;
+          this.$dispatch('open-drawer-leaks');
+        });
+        ['state', 'days'].forEach((key) => this.$watch(key, () => this.drawSoon()));
+        // Links from other pages (the message on Assets) open the panel directly
+        if (new URLSearchParams(location.search).get('panel') === 'leaks') this.$nextTick(() => this.$dispatch('open-drawer-leaks'));
+      },
+      opened() { this.drawSoon(); },
+      get hasData() { return this.state === 'active' || this.state === 'quiet'; },
+      get rows() {
+        const all = DAILY[this.state] || DAILY.active;
+        return all.slice(-this.days).map((count, i, list) => {
+          const date = new Date();
+          date.setDate(date.getDate() - (list.length - 1 - i));
+          return { count, label: date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) };
+        });
+      },
+      get blocked() { return this.rows.reduce((sum, r) => sum + r.count, 0); },
+      get scans() { return SCANS[this.days]; },
+      get lastScanLabel() {
+        const time = this.lastScan.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        return (this.lastScan.toDateString() === new Date().toDateString() ? 'today, ' : 'yesterday, ') + time;
+      },
+      get chartSummary() {
+        return `Leaked devices blocked per day, last ${this.days} days: ` + this.rows.map((r) => `${r.label} ${r.count}`).join(', ');
+      },
+
+      retry() { window.protoSet('leaks', 'active'); this.state = 'active'; },
+      // Waits until the chart box is on the page and visible: ApexCharts can't measure a hidden box
+      // Tries again on each frame for up to 3 seconds, because the panel can take a moment to open
+      drawSoon() {
+        const until = performance.now() + 3000;
+        const request = (this.drawRequest = (this.drawRequest || 0) + 1);
+        const attempt = () => {
+          if (request !== this.drawRequest) return; // a newer change will draw instead
+          if (!this.draw() && performance.now() < until) requestAnimationFrame(attempt);
+        };
+        this.$nextTick(() => requestAnimationFrame(attempt));
+      },
+      draw() {
+        if (chart) { chart.destroy(); chart = null; }
+        const el = document.getElementById('leaks-chart');
+        if (!el || !el.offsetWidth) return false;
+        chart = new ApexCharts(el, this.options());
+        chart.render();
+        return true;
+      },
+      options() {
+        const rows = this.rows;
+        const week = this.days === 7;
+        const narrow = window.innerWidth < 640;
+        const labels = { style: { colors: '#6b7280', fontSize: '12px', fontFamily: FONT, fontWeight: 400 } };
+        return {
+          chart: { type: 'bar', height: 200, toolbar: { show: false }, zoom: { enabled: false }, animations: { speed: 300, animateGradually: { enabled: false } } },
+          series: [{ name: 'Devices blocked', data: rows.map((r) => r.count) }],
+          colors: ['#2563eb'],
+          fill: { opacity: 1 },
+          plotOptions: { bar: { columnWidth: week ? '48%' : '62%', borderRadius: week ? 6 : 3, borderRadiusApplication: 'end', dataLabels: { position: 'top' } } },
+          // The count sits on its bar instead of on an axis; on a phone 28 bars are too thin, so tap for the count
+          dataLabels: { enabled: week || !narrow, offsetY: -18, formatter: (v) => v || '', style: { colors: ['#374151'], fontSize: '11px', fontFamily: FONT, fontWeight: 600 } },
+          legend: { show: false },
+          grid: { show: false, padding: { top: -24, left: 0, right: 0, bottom: 0 } },
+          xaxis: {
+            categories: rows.map((r) => r.label),
+            axisBorder: { show: true, color: '#e5e7eb' }, // a quiet line, so days with nothing blocked still read as days
+            axisTicks: { show: false }, crosshairs: { show: false }, tooltip: { enabled: false },
+            // Dates that don't fit are skipped: one a week for 28 days, every other day for 7 days on a phone
+            labels: { ...labels, rotate: 0, hideOverlappingLabels: false, trim: false,
+              formatter: (v) => { const i = rows.findIndex((r) => r.label === v); return (week ? !narrow || i % 2 === 0 : i % 7 === 3) ? v : ''; } },
+          },
+          yaxis: { show: false, min: 0, max: Math.max(3, ...rows.map((r) => r.count)) * 1.15 },
+          states: { hover: { filter: { type: 'darken', value: 0.9 } } },
+          tooltip: {
+            custom: ({ dataPointIndex: i }) => `<div class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs shadow-md"><p class="text-gray-500">${rows[i].label}</p><p class="mt-0.5 font-medium text-gray-900">${rows[i].count} ${rows[i].count === 1 ? 'leaked device' : 'leaked devices'} blocked</p></div>`,
+          },
+        };
+      },
+    }));
+  });
+</script>
