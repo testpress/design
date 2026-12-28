@@ -116,12 +116,10 @@
     { id: 'x5', course: 'biology',   title: 'custom test',                 date: '10 Dec 2026', status: 'custom', right: 16, of: 20 },
     { id: 'x6', course: 'tests',     title: 'Weekly Test 24',                date: '6 Dec 2026',  status: 'hidden' },
   ];
-  // Other classes and assignments, timeline only. Testpress can't tell who should have attended these classes, so they
-  // are listed only when joined and never counted. Assignment states: AssignmentSubmission (marks only once published).
-  // Sample time for rows whose data has none (same on every load). Real data: exam and assignment = submitted at
+  // Sample time for rows whose data has none (same on every load). Real data: exam = submitted at
   // (started at if not submitted), class = start time, video = last watched at.
   window.rcTime = function (x) {
-    const slots = { exam: ['11:20 am', '12:45 pm', '10:35 am', '1:10 pm'], assignment: ['4:15 pm', '3:40 pm', '4:50 pm'], video: ['9:10 pm', '8:35 pm', '9:45 pm', '7:50 pm'] }[x.kind];
+    const slots = { exam: ['11:20 am', '12:45 pm', '10:35 am', '1:10 pm'], video: ['9:10 pm', '8:35 pm', '9:45 pm', '7:50 pm'] }[x.kind];
     return slots[[...String(x.id) + x.title].reduce((a, ch) => a + ch.charCodeAt(0), 0) % slots.length];
   };
   // Friendly date: Today, Yesterday, December 16; the year only when it isn't this year (December 16, 2025)
@@ -131,18 +129,12 @@
     if (ago === 0 || ago === 1) return ago ? 'Yesterday' : 'Today';
     return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
   };
+  // Timeline only
   window.RC_OTHER_ACTIVITY = [
-    { id: 'a5', kind: 'assignment', status: 'marks', course: 'neet', title: 'Summer reading notes', date: '28 Dec 2025', marks: 14, total: 20 },   // last year: date shows its year
     { id: 'v1', kind: 'video', course: 'neet', title: 'How to read NCERT Biology', date: '15 Dec 2026' },   // embedded video: no progress recorded
-    { id: 'g1', kind: 'class', type: 'Live stream', course: 'neet', title: 'NEET strategy session', date: '17 Dec 2026', time: '8:00 pm' },
-    { id: 'a1', kind: 'assignment', status: 'pending', course: 'physics', title: 'Rotational motion problem set', date: '16 Dec 2026' },
-    { id: 'g2', kind: 'class', type: 'Group class', course: 'chemistry', title: 'Reaction mechanisms', by: 'Priya Varghese', date: '15 Dec 2026', time: '7:00 pm' },
-    { id: 'a2', kind: 'assignment', status: 'marks', course: 'neet', title: 'Genetics worksheet', date: '13 Dec 2026', marks: 18, total: 20 },
-    { id: 'g3', kind: 'class', type: 'Zoom class', course: 'biology', title: 'Human physiology revision', by: 'Meera Nair', date: '11 Dec 2026', time: '6:30 pm' },
-    { id: 'a3', kind: 'assignment', status: 'redo', course: 'chemistry', title: 'Named reactions notes', date: '9 Dec 2026' },
-    { id: 'a4', kind: 'assignment', status: 'grade', course: 'biology', title: 'Cell structure diagram', date: '3 Dec 2026', grade: 'A' },
   ];
-  // One-on-one classes (LearningSession ONE_ON_ONE; video conference join/leave → minutes attended) and
+  // Classes: live classes for the whole batch (live: true; interactive meetings and broadcasts alike) and one-on-one sessions (no live field;
+  // LearningSession ONE_ON_ONE). att = minutes attended from join/leave, 0 = missed. Then
   // video lessons (watched_percentage, last_watched_date). Prototype data, newest first.
   (function () {
     const M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -151,11 +143,18 @@
     const classes = (course, start, gap, titles, att, sum, by) => titles.map((t, i) => {
       const d = day(start, i * gap); return { id: course + i, course, title: t, t: d.getTime(), date: fmt(d), time: i % 2 ? '6:00 pm' : '5:00 pm', dur: 60, att: att[i], by: by[i % by.length], sum: att[i] > 0 && (sum || []).includes(i) };
     });
+    const live = (course, start, gap, titles, att, by) => classes(course, start, gap, titles, att, [], by).map((x, i) => ({ ...x, id: 'live-' + x.id, live: true, time: i % 2 ? '7:00 pm' : '8:00 pm', dur: 90 }));
     window.RC_CLASSES = [
       ...classes('neet', '2026-12-16', 4, ['Genetics doubt clearing', 'Electrostatics problem solving', 'Chemical bonding revision', 'Plant physiology', 'Current electricity', 'Thermodynamics doubts', 'Human reproduction', 'Coordination compounds', 'Optics problem solving', 'Ecology revision', 'Biomolecules', 'Mock Test 4 discussion', 'Equilibrium', 'Animal kingdom'],
         [58, 55, 0, 60, 52, 57, 60, 0, 48, 59, 60, 55, 60, 54], [0, 1, 4, 6, 9], ['Meera Nair', 'Arjun Menon', 'Priya Varghese']),
       ...classes('physics', '2026-12-14', 6, ['Rotational motion', 'Work, energy and power', 'Laws of Motion doubts', 'Gravitation', 'Kinematics problem solving', 'Units and dimensions', 'Vectors', 'Motion in a plane'],
         [60, 0, 56, 50, 58, 0, 60, 45], [0, 2], ['Rahul Iyer']),
+      ...live('neet', '2026-12-17', 5, ['NEET strategy session', 'Human physiology revision', 'Thermodynamics problem solving', 'Plant kingdom', 'Mock Test 5 discussion', 'Electrochemistry', 'Principles of inheritance', 'Semiconductors'],
+        [88, 85, 0, 90, 76, 90, 82, 90], ['Meera Nair', 'Arjun Menon', 'Priya Varghese']),
+      ...live('physics', '2026-12-15', 7, ['Rotational dynamics', 'Fluid mechanics', 'Oscillations', 'Waves and sound', 'Friction and circular motion'],
+        [90, 72, 0, 90, 84], ['Rahul Iyer']),
+      ...live('chemistry', '2026-12-13', 8, ['Reaction mechanisms', 'Aldehydes and ketones', 'Isomerism', 'Hydrocarbons'], [90, 0, 87, 90], ['Priya Varghese']),
+      ...live('biology', '2026-12-11', 9, ['Cell division', 'Molecular basis of inheritance', 'Digestion and absorption'], [90, 78, 90], ['Meera Nair']),
     ].sort((a, b) => b.t - a.t);
     const videos = (course, start, gap, list) => list.map(([t, w, len], i) => {
       const d = day(start, i * gap); return { id: course + i, course, title: t, t: w ? d.getTime() : 0, date: w ? fmt(d) : null, w, len };
@@ -204,8 +203,8 @@
     return e.sections || (one ? [[one, e.marks, e.total]] : null);
   };
   // Data for each prototype state, built from the base lists (cached). Score states rewrite the exam percentages
-  // (newest first); Low attendance misses most one-on-one classes and leaves videos half-watched; Just joined has
-  // one exam, two classes and a few videos.
+  // (newest first); Low attendance misses most classes of both types and leaves videos half-watched; Just joined has
+  // one exam, one live class, one one-on-one session and a few videos.
   window.rcData = (function () {
     const cache = {};
     const rescore = list => window.RC_EXAMS.map((e, i) => {
@@ -223,24 +222,20 @@
       let exams = s === 'fifty' ? window.RC_EXAMS_50 : s === 'subjects' ? window.RC_EXAMS_SUBJECTS : window.RC_EXAMS, classes = window.RC_CLASSES, videos = window.RC_VIDEOS;
       if (s === 'attention') exams = rescore([44, 61, 58, 79, 81, 77, 83, 78, 80, 76]);
       if (s === 'low_attendance') {
-        classes = classes.map((x, i) => ({ ...x, att: [1, 5, 9, 12, 16, 19].includes(i) ? x.att || 50 : 0, sum: [1, 5].includes(i) && x.sum }));
+        const few = l => l.map((x, i) => ({ ...x, att: [1, 5, 9, 12, 16, 19].includes(i) ? x.att || 50 : 0, sum: [1, 5].includes(i) && x.sum }));
+        classes = [...few(classes.filter(x => x.live)), ...few(classes.filter(x => !x.live))];
         videos = videos.map((x, i) => ({ ...x, w: !x.t ? 0 : (i % 3 === 0 ? 100 : (i % 3 === 1 ? 35 : 0)) })).map(x => ({ ...x, t: x.w ? x.t : 0, date: x.w ? x.date : null }));
       }
-      if (s === 'new') { exams = exams.slice(0, 1); classes = classes.slice(0, 2); videos = videos.slice(0, 4); }
+      if (s === 'new') { exams = exams.slice(0, 1); classes = [classes.find(x => x.live), classes.find(x => !x.live)]; videos = videos.slice(0, 4); }
       return (cache[s] = { exams, classes, videos });
     };
   })();
-  // Ended without the student (prototype data): exams by closing date. Missed one-on-one sessions come from RC_CLASSES (att: 0).
+  // Ended without the student (prototype data): exams by closing date. Missed classes come from RC_CLASSES (att: 0).
   // Real data: only when we know the student had access before it ended.
   window.RC_MISSED = [
     { course: 'mock',      kind: 'exam',  title: 'NEET Grand Test 1',    date: '13 Dec 2026' },
     { course: 'physics',   kind: 'exam',  title: 'Work and Energy Test', date: '4 Dec 2026' },
     { course: 'neet',      kind: 'exam',  title: 'Optics Chapter Test',  date: '27 Nov 2026' },
-  ];
-  // Assignments not submitted yet (prototype data); one sent back to be redone is added from RC_OTHER_ACTIVITY
-  window.RC_NOT_SUBMITTED = [
-    { course: 'neet',    title: 'Human reproduction diagrams' },
-    { course: 'physics', title: 'Gravitation problem set' },
   ];
   // Class average (sample). Real data: Exam.average_score, only with show_score and show_peer_benchmarks on and 10+ students.
   window.rcAvg = e => e.of < 10 ? null : Math.round((e.scaled ? e.scaled.topper : e.topper) * 0.708);
@@ -259,7 +254,7 @@
 <div x-data="{
        s: window.FB_STATES.initial,
        course: 'all',
-       view: new URLSearchParams(location.search).get('view') || 'academic',  // chips: academic (exams) | learning (one-on-one classes + videos)
+       view: new URLSearchParams(location.search).get('view') || 'academic',  // chips: academic (exams) | learning (exams, live classes, one-on-one sessions and videos)
        // ok | loading | error (nothing loaded) | part (subjects and activities failed, the rest is fine) | part_busy (retrying those)
        load: 'ok', loadTimer: null,
        setLoad() { clearTimeout(this.loadTimer); this.load = ['loading', 'error', 'part'].includes(this.s) ? this.s : 'ok' },
@@ -278,16 +273,16 @@
        stuck: false,  // true while the tabs + filters row is stuck to the top of the window
        // Timeline items, newest first; latest first within a day too. Nothing missed is listed.
        get activityTypes() {
-         const all = [{&quot;value&quot;:&quot;all&quot;,&quot;label&quot;:&quot;All activity&quot;},{&quot;value&quot;:&quot;exam&quot;,&quot;label&quot;:&quot;Exams&quot;},{&quot;value&quot;:&quot;one&quot;,&quot;label&quot;:&quot;One-on-one sessions&quot;},{&quot;value&quot;:&quot;assignment&quot;,&quot;label&quot;:&quot;Assignments&quot;},{&quot;value&quot;:&quot;video&quot;,&quot;label&quot;:&quot;Recorded classes&quot;}];
+         const all = [{&quot;value&quot;:&quot;all&quot;,&quot;label&quot;:&quot;All activity&quot;},{&quot;value&quot;:&quot;exam&quot;,&quot;label&quot;:&quot;Exams&quot;},{&quot;value&quot;:&quot;live&quot;,&quot;label&quot;:&quot;Live classes&quot;},{&quot;value&quot;:&quot;one&quot;,&quot;label&quot;:&quot;One-on-one sessions&quot;},{&quot;value&quot;:&quot;video&quot;,&quot;label&quot;:&quot;Recorded classes&quot;}];
          return this.s === 'exams_only' ? all.slice(0, 2) : all;
        },
-       get activity() { return this.activityAll.filter(x => this.printing ? x.status !== 'done' : this.actF === 'all' || (this.actF === 'one' ? x.type === 'One-on-one session' : x.kind === this.actF)) },
+       get activity() { return this.activityAll.filter(x => this.printing ? x.status !== 'done' : this.actF === 'all' || (x.kind === 'class' ? this.icon(x) : x.kind) === this.actF) },
        get activityAll() {
          const sample = ['new', 'fifty'].includes(this.s) ? [] : [...window.RC_EXAM_ACTIVITY.map(x => ({ ...x, kind: 'exam' })), ...window.RC_OTHER_ACTIVITY].filter(x => this.keep(x, Date.parse(x.date)));
          const items = [
            ...sample,
            ...this.exams.map(x => ({ ...x, kind: 'exam', status: 'done' })),
-           ...this.classes.filter(x => x.att).map(x => ({ ...x, kind: 'class', type: 'One-on-one session' })),
+           ...this.classes.filter(x => x.att).map(x => ({ ...x, kind: 'class', type: x.live ? 'Live class' : 'One-on-one session' })),
            ...this.videos.filter(x => x.w > 0).map(x => ({ ...x, kind: 'video' })),
          ].filter(x => this.s !== 'exams_only' || x.kind === 'exam').map(x => x.time ? x : { ...x, time: window.rcTime(x) });
          const mins = x => { const m = /(\d+):(\d+) (am|pm)/.exec(x.time || ''); return m ? (m[1] % 12 + (m[3] === 'pm' ? 12 : 0)) * 60 + +m[2] : -1 };
@@ -295,13 +290,13 @@
        },
        // Small line: type · time · course (when all courses are shown) · video progress or class average
        meta(x, time) {
-         const type = { exam: ['wrong', 'custom'].includes(x.status) ? 'Practice' : 'Exam', class: x.type, assignment: 'Assignment', video: 'Recorded class' }[x.kind];
+         const type = { exam: ['wrong', 'custom'].includes(x.status) ? 'Practice' : 'Exam', class: x.type, video: 'Recorded class' }[x.kind];
          return [type, time ? x.time : null, this.key === 'all' && this.courseName(x.course), x.kind === 'video' && x.w > 0 && x.w + '% watched', x.status === 'done' && window.rcAvg(x) && 'Class average ' + window.rcAvg(x)].filter(Boolean).join(' · ');
        },
        // Icon = content type, never the state: the sentence's verb already says that. Always neutral grey.
        icon(x) {
          if (x.kind === 'exam') return ['wrong', 'custom'].includes(x.status) ? 'practice' : 'exam';
-         return x.kind === 'class' ? (x.type === 'One-on-one session' ? 'one' : 'live') : x.kind;
+         return x.kind === 'class' ? (x.live ? 'live' : 'one') : x.kind;
        },
        hasResult(x) { return x.kind === 'exam' && !['started', 'pending', 'hidden'].includes(x.status) },
        // Every row is one short sentence: verb + name + joiner + result (bold) + ending
@@ -311,12 +306,6 @@
          // Verb from ChapterContentParticipant.video_watched_percentage (unique parts watched), not from the attempt state:
          // the watch requirement defaults to 0 and embedded videos complete on opening. Embedded videos have no percentage.
          if (x.kind === 'video') return [x.w >= 90 ? 'Completed' : (x.w >= 25 ? 'Partly watched' : 'Started watching'), '.', '', ''];
-         if (x.kind === 'assignment') return {
-           pending: () => ['Submitted', '. Marks are not out yet.', '', ''],
-           marks:   () => ['Submitted', ' and scored ', score(), '.'],
-           grade:   () => ['Submitted', ' and got ', 'grade ' + x.grade, '.'],
-           redo:    () => ['Submitted', '. The teacher asked for it again.', '', ''],
-         }[x.status]();
          return {
            done:    () => ['Took', ' and scored ', score(), '.'],
            retake:  () => ['Retook', ' and scored ', score(), this.ep(x) === x.first ? ', same as the first attempt.' : (this.ep(x) > x.first ? ', up from ' : ', down from ') + x.first + '%.'],
@@ -334,20 +323,22 @@
          return days;
        },
        // Stats at the top, for the picked course and dates. Exams and classes count only what has ended, so the rest is always 'missed'.
-       // Assignments have no due date, so with dates picked it is just the number submitted in them.
+       // Live classes count both types, interactive meetings and broadcasts. Parents only see 'Live class', never the type.
        get stats() {
          const sampled = !['new', 'fifty'].includes(this.s), pick = (l, f) => sampled ? l.filter(x => f(x) && this.keep(x, Date.parse(x.date))) : [];
-         const other = window.RC_OTHER_ACTIVITY, newest = l => l.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-         const exams = this.exams.length + pick(window.RC_EXAM_ACTIVITY, x => ['pending', 'hidden'].includes(x.status)).length;
-         const joined = this.classes.filter(x => x.att).length;   // one-on-one only: Testpress can't tell who should have joined other classes
-         const sent = pick(other, x => x.kind === 'assignment' && x.status !== 'redo').length;
-         const left = !sampled || this.from ? [] : [...pick(other, x => x.kind === 'assignment' && x.status === 'redo').map(x => ({ course: x.course, title: x.title, extra: 'Sent back to submit again' })), ...window.RC_NOT_SUBMITTED.filter(x => this.key === 'all' || x.course === this.key)];
-         // list = what is behind 'View 3 missed', opened in the drawer
-         const row = (done, list, word, one, many) => ({ done, all: done + list.length, list, word: list.length + ' ' + word, title: list.length + ' ' + (list.length === 1 ? one : many) });
+         const newest = l => l.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+         const waiting = pick(window.RC_EXAM_ACTIVITY, x => ['pending', 'hidden'].includes(x.status));   // taken, but no marks to show
+         // list = only what was missed, opened in the drawer: the rest is already in the Exams table and Learning activities
+         const stat = (done, missed, one, many, attended) => ({
+           done: done.length, all: done.length + missed.length, list: newest(missed),
+           word: missed.length + ' missed', title: missed.length + ' missed ' + (missed.length === 1 ? one : many),
+           more: attended && done.length ? 'See ' + done.length + ' attended ' + (done.length === 1 ? one : many) : '',
+         });
+         const classes = (l, one, many) => stat(l.filter(x => x.att), l.filter(x => !x.att), one, many, true);
          return {
-           exams: row(exams, newest(pick(window.RC_MISSED, x => x.kind === 'exam')), 'missed', 'missed exam', 'missed exams'),
-           classes: row(joined, newest(this.classes.filter(x => !x.att)), 'missed', 'missed one-on-one session', 'missed one-on-one sessions'),
-           assignments: row(sent, left, 'not submitted', 'assignment not submitted', 'assignments not submitted'),
+           exams: stat([...this.exams, ...waiting], pick(window.RC_MISSED, x => x.kind === 'exam'), 'exam', 'exams'),
+           live: classes(this.classes.filter(x => x.live), 'live class', 'live classes'),
+           one: classes(this.classes.filter(x => !x.live), 'one-on-one session', 'one-on-one sessions'),
          };
        },
        // Recorded classes: just how many were watched (90%+), no total. They have no due date, and a course can hold hundreds.
@@ -357,12 +348,14 @@
        },
        viewRecorded() { this.view = 'learning'; this.pick('rc-activity', 'video') },
        // The stats this course has, in order. Four: one row on desktop, two by two below. Three: the last one fills the second row on phones.
-       get statKeys() { return ['exams', 'classes', 'assignments', 'recorded'].filter(k => k === 'recorded' ? this.recorded.show : this.stats[k].all && (k === 'exams' || this.s !== 'exams_only')) },
+       get statKeys() { return ['exams', 'live', 'one', 'recorded'].filter(k => k === 'recorded' ? this.recorded.show : this.stats[k].all && (k === 'exams' || this.s !== 'exams_only')) },
        get statCols() { return ['', 'grid-cols-1', 'grid-cols-2', 'grid-cols-2 md:grid-cols-3', 'grid-cols-2 lg:grid-cols-4'][this.statKeys.length] },
        statSpan(k) { return this.statKeys.length === 3 && this.statKeys[2] === k ? 'max-md:col-span-2' : '' },
        // Which stat's list the drawer shows
        behind: 'exams',
-       openMissed(k) { this.behind = k; this.$dispatch('open-drawer-rc-missed') },
+       // From the drawer to Learning activities with that class type picked, from the top of the page
+       viewAttended() { this.$dispatch('close-drawer-rc-stat'); this.view = 'learning'; this.pick('rc-activity', this.behind); window.scrollTo(0, 0) },
+       openStat(k) { this.behind = k; this.$dispatch('open-drawer-rc-stat') },
        // Each subject's number is the plain average of the student's percentages in its recent 5 exams (exams are newest first) for the picked
        // course and dates, so a parent can check it against the exams in the drawer. Lowest first.
        subjName: null, subjF: 'all',
@@ -1411,7 +1404,7 @@
       </p>
       
       <p class="mb-1 mt-1 text-sm text-gray-500 dark:text-neutral-400">
-        Exams, sessions, assignments and recorded classes show here once the student starts.
+        Exams, live classes, one-on-one sessions and recorded classes show here once the student starts.
       </p>
       
     </div>
@@ -1425,7 +1418,7 @@
 
   </div>
 
-  <!-- Two chips (date picker quick-chip style, as on WhatsApp usage): Academic performance (all exams) and Learning activities (one-on-one classes + videos) -->
+  <!-- Two chips (date picker quick-chip style, as on WhatsApp usage): Academic performance (all exams) and Learning activities (exams, live classes, one-on-one sessions, videos) -->
   <!-- Sticks to the top of the window on scroll, with a bottom line only while stuck. Changing a tab or filter while stuck goes back to the start of the list. -->
   <div x-ref="barStart" aria-hidden="true"></div>
   <div x-show="ready && !isEmpty" @scroll.window.passive="stuck = $refs.barStart.getBoundingClientRect().top < 0"
@@ -1450,7 +1443,7 @@
         searchable: false, 
         selectedValue: 'all', 
         within: '.rc-card',
-        options: [{&quot;value&quot;:&quot;all&quot;,&quot;label&quot;:&quot;All activity&quot;},{&quot;value&quot;:&quot;exam&quot;,&quot;label&quot;:&quot;Exams&quot;},{&quot;value&quot;:&quot;one&quot;,&quot;label&quot;:&quot;One-on-one sessions&quot;},{&quot;value&quot;:&quot;assignment&quot;,&quot;label&quot;:&quot;Assignments&quot;},{&quot;value&quot;:&quot;video&quot;,&quot;label&quot;:&quot;Recorded classes&quot;}] 
+        options: [{&quot;value&quot;:&quot;all&quot;,&quot;label&quot;:&quot;All activity&quot;},{&quot;value&quot;:&quot;exam&quot;,&quot;label&quot;:&quot;Exams&quot;},{&quot;value&quot;:&quot;live&quot;,&quot;label&quot;:&quot;Live classes&quot;},{&quot;value&quot;:&quot;one&quot;,&quot;label&quot;:&quot;One-on-one sessions&quot;},{&quot;value&quot;:&quot;video&quot;,&quot;label&quot;:&quot;Recorded classes&quot;}] 
      })"
      x-effect="options = (activityTypes);actF = selected;"
      @click.outside="open = false"
@@ -1468,9 +1461,9 @@
             
                 <option value="exam" :selected="isSelected('exam')">Exams</option>
             
-                <option value="one" :selected="isSelected('one')">One-on-one sessions</option>
+                <option value="live" :selected="isSelected('live')">Live classes</option>
             
-                <option value="assignment" :selected="isSelected('assignment')">Assignments</option>
+                <option value="one" :selected="isSelected('one')">One-on-one sessions</option>
             
                 <option value="video" :selected="isSelected('video')">Recorded classes</option>
             
@@ -1632,7 +1625,7 @@
   <p class="text-[13px] leading-5 text-gray-500 dark:text-neutral-400">Exams attempted</p>
   <div class="mt-auto pt-1">
     <p class="text-lg font-semibold text-gray-800 dark:text-neutral-200"><span x-text="stats.exams.done"></span> <span class="text-sm font-normal text-gray-500 dark:text-neutral-400"><span x-text="'of ' + stats.exams.all"></span></span></p>
-    <div class="mt-1 text-[13px] leading-5 text-gray-500 dark:text-neutral-400"><button type="button" @click="openMissed('exams')" :class="!stats.exams.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.exams.word"></span></button></div>
+    <div class="mt-1 text-[13px] leading-5 text-gray-500 dark:text-neutral-400"><button type="button" @click="openStat('exams')" :class="!stats.exams.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.exams.word"></span></button></div>
   </div>
 </div>
 
@@ -1641,24 +1634,24 @@
         
         
         
-<div class="-mt-px -ms-px p-3 sm:p-4 flex flex-col border-t border-s border-gray-200 dark:border-neutral-700 " x-show="statKeys.includes('classes')" :class="statSpan('classes')">
+<div class="-mt-px -ms-px p-3 sm:p-4 flex flex-col border-t border-s border-gray-200 dark:border-neutral-700 " x-show="statKeys.includes('live')" :class="statSpan('live')">
+  <p class="text-[13px] leading-5 text-gray-500 dark:text-neutral-400">Live classes attended</p>
+  <div class="mt-auto pt-1">
+    <p class="text-lg font-semibold text-gray-800 dark:text-neutral-200"><span x-text="stats.live.done"></span> <span class="text-sm font-normal text-gray-500 dark:text-neutral-400"><span x-text="'of ' + stats.live.all"></span></span></p>
+    <div class="mt-1 text-[13px] leading-5 text-gray-500 dark:text-neutral-400"><button type="button" @click="openStat('live')" :class="!stats.live.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.live.word"></span></button></div>
+  </div>
+</div>
+
+        
+        
+        
+        
+        
+<div class="-mt-px -ms-px p-3 sm:p-4 flex flex-col border-t border-s border-gray-200 dark:border-neutral-700 " x-show="statKeys.includes('one')" :class="statSpan('one')">
   <p class="text-[13px] leading-5 text-gray-500 dark:text-neutral-400">One-on-one sessions attended</p>
   <div class="mt-auto pt-1">
-    <p class="text-lg font-semibold text-gray-800 dark:text-neutral-200"><span x-text="stats.classes.done"></span> <span class="text-sm font-normal text-gray-500 dark:text-neutral-400"><span x-text="'of ' + stats.classes.all"></span></span></p>
-    <div class="mt-1 text-[13px] leading-5 text-gray-500 dark:text-neutral-400"><button type="button" @click="openMissed('classes')" :class="!stats.classes.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.classes.word"></span></button></div>
-  </div>
-</div>
-
-        
-        
-        
-        
-        
-<div class="-mt-px -ms-px p-3 sm:p-4 flex flex-col border-t border-s border-gray-200 dark:border-neutral-700 " x-show="statKeys.includes('assignments')" :class="statSpan('assignments')">
-  <p class="text-[13px] leading-5 text-gray-500 dark:text-neutral-400">Assignments submitted</p>
-  <div class="mt-auto pt-1">
-    <p class="text-lg font-semibold text-gray-800 dark:text-neutral-200"><span x-text="stats.assignments.done"></span> <span class="text-sm font-normal text-gray-500 dark:text-neutral-400"><span x-text="'of ' + stats.assignments.all"></span></span></p>
-    <div class="mt-1 text-[13px] leading-5 text-gray-500 dark:text-neutral-400"><button type="button" @click="openMissed('assignments')" :class="!stats.assignments.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.assignments.word"></span></button></div>
+    <p class="text-lg font-semibold text-gray-800 dark:text-neutral-200"><span x-text="stats.one.done"></span> <span class="text-sm font-normal text-gray-500 dark:text-neutral-400"><span x-text="'of ' + stats.one.all"></span></span></p>
+    <div class="mt-1 text-[13px] leading-5 text-gray-500 dark:text-neutral-400"><button type="button" @click="openStat('one')" :class="!stats.one.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.one.word"></span></button></div>
   </div>
 </div>
 
@@ -2599,7 +2592,7 @@
       </p>
       
       <p class="mb-1 mt-1 text-sm text-gray-500 dark:text-neutral-400">
-        Exams, sessions, assignments and recorded classes show here.
+        Exams, live classes, one-on-one sessions and recorded classes show here.
       </p>
       
     </div>
@@ -2631,7 +2624,6 @@
                   <span x-show="icon(x) === 'practice'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></span>
                   <span x-show="icon(x) === 'one'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
                   <span x-show="icon(x) === 'live'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
-                  <span x-show="icon(x) === 'assignment'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/></svg></span>
                   <span x-show="icon(x) === 'video'"><svg class="shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>
                 </span>
                 <!-- Icon, time and the first line of the sentence share one line; time has its own column (Basecamp); phones have no room, so it stays in the line under the sentence -->
@@ -2732,7 +2724,7 @@
   </div>
   <!-- End Card -->
 
-  <!-- What was missed or not submitted (ui-system drawer), opened from the stats. Follows the course and date filters. -->
+  <!-- Behind a stat (ui-system drawer): what was missed. Classes also link to the attended ones in Learning activities. Follows the course and date filters. -->
   
   
 
@@ -2754,8 +2746,8 @@
             });
         }
      }" 
-     @open-drawer-rc-missed.window="open = true" 
-     @close-drawer-rc-missed.window="open = false"
+     @open-drawer-rc-stat.window="open = true" 
+     @close-drawer-rc-stat.window="open = false"
      @keydown.window.escape="open = false">
 
     
@@ -2771,7 +2763,7 @@
          class="fixed inset-0 bg-gray-900/50 dark:bg-neutral-900/80 backdrop-blur-sm z-[80]"></div>
     
 
-    <div id="rc-missed" 
+    <div id="rc-stat" 
          x-show="open"
          x-cloak
          x-transition:enter="transition ease-out duration-300 transform"
@@ -2784,14 +2776,14 @@
          class="fixed z-[81] bg-white dark:bg-neutral-800 flex flex-col shadow-xl top-0 right-0 h-full border-l border-gray-200 dark:border-neutral-700 max-w-[400px] w-full "
          role="dialog" 
          tabindex="-1"
-         aria-labelledby="rc-missed-title">
+         aria-labelledby="rc-stat-title">
         
         <!-- Header -->
         
         <div class="py-3 px-6 flex justify-between items-center border-b border-gray-200 dark:border-neutral-700 shrink-0">
             <div>
                 <div class="flex items-center gap-x-2">
-                    <h3 id="rc-missed-title" class="font-medium text-gray-800 dark:text-neutral-200">
+                    <h3 id="rc-stat-title" class="font-medium text-gray-800 dark:text-neutral-200">
                         <span x-text="stats[behind].title"></span>
                     </h3>
                     
@@ -2814,18 +2806,21 @@
         <!-- Body & Footer (caller handles overflow and sticky elements) -->
         <div class="flex flex-col flex-1 overflow-hidden">
             
-    <ul class="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-y-5">
+    <div class="flex-1 overflow-y-auto px-6 py-5">
+    <ul class="flex flex-col gap-y-5">
       <template x-for="(x, i) in stats[behind].list" :key="behind + i">
         <li class="flex justify-between items-start gap-x-4">
           <div class="min-w-0">
             <p class="text-sm font-medium text-gray-800" x-text="x.title"></p>
             <p x-show="key === 'all'" class="text-[13px] leading-5 text-gray-500" x-text="courseName(x.course)"></p>
-            <p x-show="x.extra" class="text-[13px] leading-5 text-gray-500" x-text="x.extra"></p>
           </div>
-          <span x-show="x.date" class="shrink-0 text-[13px] leading-5 text-gray-500" x-text="x.date && rcDate(x.date)"></span>
+          <span class="shrink-0 text-[13px] leading-5 text-gray-500" x-text="rcDate(x.date)"></span>
         </li>
       </template>
     </ul>
+    <button type="button" x-show="stats[behind].more" @click="viewAttended()" x-text="stats[behind].more"
+            class="mt-6 text-[13px] leading-5 font-medium text-primary-700 hover:text-primary-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"></button>
+    </div>
   
         </div>
 
