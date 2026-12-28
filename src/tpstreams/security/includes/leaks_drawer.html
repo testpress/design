@@ -3,7 +3,14 @@
 {% from "../../../ui-system/components/skeleton.html" import skeleton_wrapper, skeleton_item %}
 
 {# Side panel for leaked device blocking (Leak Hunter in the PRD; a "leaked device" is a leaked Widevine device file). Written for people who aren't technical. Read-only: we run it for every account, so there is nothing to change.
-   Order: what it does, the total, recent activity. #}
+   Order: what it does, all checks and blocks so far, blocks per day, recent examples.
+   Recent blocks say only what kind of place the leak was on, never the link or a screenshot: that would lead people to the leaked files. #}
+{% set recent_blocks = [
+  { place: "GitHub", icon: "code" },
+  { place: "a public forum", icon: "message-square" },
+  { place: "GitHub", icon: "code" },
+  { place: "GitLab", icon: "code" }
+] %}
 {% call drawer(id="leaks", title="Leaked device blocking") %}
 <div @open-drawer-leaks.window="opened()" class="flex-1 overflow-y-auto p-6">
   <p class="text-sm leading-6 text-gray-600">Every phone has a unique ID that lets it play protected videos. Sometimes an ID leaks online, and people copy it to steal videos. We find these leaked IDs and block them automatically.</p>
@@ -13,6 +20,7 @@
       {% call skeleton_wrapper(extra_classes="mt-6 space-y-8") %}
         {{ skeleton_item(height="h-28", rounded="rounded-xl") }}
         <div class="space-y-4">{{ skeleton_item(width="w-32") }}{{ skeleton_item(height="h-44", rounded="rounded-lg") }}</div>
+        <div class="space-y-4">{{ skeleton_item(width="w-32") }}{{ skeleton_item(height="h-8", rounded="rounded-lg") }}{{ skeleton_item(height="h-8", rounded="rounded-lg") }}</div>
       {% endcall %}
     </div>
   </template>
@@ -34,9 +42,16 @@
 
   <template x-if="hasData">
     <div>
-      <div class="mt-6 rounded-xl bg-gray-50 p-5">
-        <p class="text-4xl font-semibold leading-none tracking-tight text-gray-900" x-text="total"></p>
-        <p class="mt-2.5 text-sm text-gray-600">leaked devices blocked across TPStreams</p>
+      <h4 class="mt-6 text-sm font-medium text-gray-700">So far, across TPStreams</h4>
+      <div class="mt-3 flex gap-x-6 rounded-xl bg-gray-50 p-5 sm:gap-x-12">
+        <div>
+          <p class="text-4xl font-semibold leading-none tracking-tight text-gray-900" x-text="totalScans"></p>
+          <p class="mt-2.5 text-sm text-gray-600">checks for leaks</p>
+        </div>
+        <div>
+          <p class="text-4xl font-semibold leading-none tracking-tight text-gray-900" x-text="total"></p>
+          <p class="mt-2.5 text-sm text-gray-600">leaked devices blocked</p>
+        </div>
       </div>
 
       <div class="mt-8 flex items-center justify-between gap-x-4">
@@ -55,8 +70,22 @@
         <p class="text-sm font-medium text-gray-900">No leaked devices found in the last <span x-text="days"></span> days</p>
         <p class="mt-1 text-sm text-gray-600">We’re still checking.</p>
       </div>
-      <p class="mt-3 text-[13px] text-gray-500">We checked the web <span x-text="scans"></span> times in <span x-text="days"></span> days. <span class="inline-block">Last check: <time :datetime="lastScan.toISOString()" x-text="lastScanLabel"></time></span></p>
+      <p class="mt-3 text-[13px] text-gray-500">Last check: <time :datetime="lastScan.toISOString()" x-text="lastScanLabel"></time></p>
     </div>
   </template>
+
+  {# x-show, not a template: the icons are drawn once, when the page loads #}
+  <div x-show="hasData" class="mt-8">
+    <h4 class="text-sm font-medium text-gray-700">Recently blocked</h4>
+    <ul class="mt-4 space-y-4">
+      {% for b in recent_blocks %}
+      <li class="flex items-center gap-x-3 text-sm">
+        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600"><i data-lucide="{{ b.icon }}" class="size-4"></i></span>
+        <span class="grow text-gray-900">Found on {{ b.place }}</span>
+        <span class="shrink-0 text-gray-500" x-text="recentDates[{{ loop.index0 }}]"></span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
 </div>
 {% endcall %}
