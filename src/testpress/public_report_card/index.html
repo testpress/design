@@ -298,7 +298,7 @@ permalink: /testpress/public_report_card/
          const all = {{ activity_types | dump | escape }};
          return this.s === 'exams_only' ? all.slice(0, 2) : all;
        },
-       get activity() { return this.activityAll.filter(x => this.printing ? x.status !== 'done' : this.actF === 'all' || (x.kind === 'class' ? this.icon(x) : x.kind) === this.actF) },
+       get activity() { return this.activityAll.filter(x => this.printing ? !['done', 'pending', 'hidden'].includes(x.status) : this.actF === 'all' || (x.kind === 'class' ? this.icon(x) : x.kind) === this.actF) },
        get activityAll() {
          const sample = ['new', 'fifty'].includes(this.s) ? [] : [...window.RC_EXAM_ACTIVITY.map(x => ({ ...x, kind: 'exam' })), ...window.RC_OTHER_ACTIVITY].filter(x => this.keep(x, Date.parse(x.date)));
          const items = [
@@ -335,7 +335,7 @@ permalink: /testpress/public_report_card/
            custom:  () => ['Took a', ' and got ', right, '.'],
            started: () => ['Started', ', not submitted yet.', '', ''],
            pending: () => ['Took', '. Marks are not out yet.', '', ''],
-           hidden:  () => ['Took', '. Marks are not shared for this exam.', '', ''],
+           hidden:  () => ['Took', '. Marks are not out yet.', '', ''],
          }[x.status]();
        },
        get actDays() {
@@ -349,16 +349,16 @@ permalink: /testpress/public_report_card/
        get stats() {
          const sampled = !['new', 'fifty'].includes(this.s), pick = (l, f) => sampled ? l.filter(x => f(x) && this.keep(x, Date.parse(x.date))) : [];
          const newest = l => l.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-         const waiting = pick(window.RC_EXAM_ACTIVITY, x => ['pending', 'hidden'].includes(x.status));   // taken, but no marks to show
          // list = only what was missed, opened in the drawer: the rest is already in the Exams table and Learning activities
          const stat = (done, missed, one, many, attended) => ({
            done: done.length, all: done.length + missed.length, list: newest(missed),
+           low: done.length < missed.length,   // less than half: the number turns red, like a low exam result
            word: missed.length + ' missed', title: missed.length + ' missed ' + (missed.length === 1 ? one : many),
            more: attended && done.length ? 'See ' + done.length + ' attended ' + (done.length === 1 ? one : many) : '',
          });
          const classes = (l, one, many) => stat(l.filter(x => x.att), l.filter(x => !x.att), one, many, true);
          return {
-           exams: stat([...this.exams, ...waiting], pick(window.RC_MISSED, x => x.kind === 'exam'), 'exam', 'exams'),
+           exams: stat(this.examRows, pick(window.RC_MISSED, x => x.kind === 'exam'), 'exam', 'exams'),
            live: classes(this.classes.filter(x => x.live), 'live class', 'live classes'),
            one: classes(this.classes.filter(x => !x.live), 'one-on-one session', 'one-on-one sessions'),
          };
@@ -371,7 +371,9 @@ permalink: /testpress/public_report_card/
        viewRecorded() { this.view = 'learning'; this.pick('rc-activity', 'video') },
        // The stats this course has, in order. Four: one row on desktop, two by two below. Three: the last one fills the second row on phones.
        get statKeys() { return ['exams', 'live', 'one', 'recorded'].filter(k => k === 'recorded' ? this.recorded.show : this.stats[k].all && (k === 'exams' || this.s !== 'exams_only')) },
-       get statCols() { return ['', 'grid-cols-1', 'grid-cols-2', 'grid-cols-2 md:grid-cols-3', 'grid-cols-2 lg:grid-cols-4'][this.statKeys.length] },
+       // Exams alone: one number in a wide box looks empty, so it sits beside the Exams title instead
+       get examsOnly() { return this.statKeys.length === 1 && this.statKeys[0] === 'exams' },
+       get statCols() { return ['', 'grid-cols-1 sm:max-w-64', 'grid-cols-2', 'grid-cols-2 md:grid-cols-3', 'grid-cols-2 lg:grid-cols-4'][this.statKeys.length] },
        statSpan(k) { return this.statKeys.length === 3 && this.statKeys[2] === k ? 'max-md:col-span-2' : '' },
        // Which stat's list the drawer shows
        behind: 'exams',
@@ -382,8 +384,10 @@ permalink: /testpress/public_report_card/
        // course and dates, so a parent can check it against the exams in the drawer. Lowest first.
        subjName: null, subjF: 'all',
        // Strong = 75% and above (green), Weak = below 50% (red), Improving = the trend in the drawer, so a subject can be in two of them
+       // The filter shows only with more than 6 subjects (as many as fit before View all); without it every subject shows
+       get subjFilter() { return this.printing || this.subjects.length <= 6 ? 'all' : this.subjF },
        get subjShown() {
-         const f = this.printing ? 'all' : this.subjF;
+         const f = this.subjFilter;
          return this.subjects.filter(x => f === 'strong' ? x.pct >= 75 : f === 'weak' ? x.pct < 50 : f === 'improving' ? this.trendOf(x.exams)?.kind === 'up' : true);
        },
        get subjNone() { return { strong: 'No subject is at 75% or above', weak: 'No subject is below 50%', improving: 'No subject is improving yet' }[this.subjF] || '' },
@@ -412,7 +416,14 @@ permalink: /testpress/public_report_card/
        resF: 'all',
        level(e) { const v = this.ep(e); return v >= 75 ? 'good' : v >= 50 ? 'average' : 'low' },
        levelColor(e) { return { good: 'text-green-700', average: 'text-gray-800', low: 'text-red-600' }[this.level(e)] },
-       get shown() { return this.exams.filter(e => this.printing || this.resF === 'all' || this.level(e) === this.resF) },
+       // The Exams table: exams with marks, plus those taken with no marks to show (pending or hidden; parents see one message for both), so it
+       // matches the Exams attempted number. Only this list has them; subjects need marks.
+       get examRows() {
+         const none = ['new', 'fifty'].includes(this.s) ? [] : window.RC_EXAM_ACTIVITY.filter(x => ['pending', 'hidden'].includes(x.status) && this.keep(x, Date.parse(x.date)));
+         return [...this.exams, ...none].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+       },
+       noMarks(e) { return ['pending', 'hidden'].includes(e.status) ? 'Marks not out yet' : '' },
+       get shown() { return this.examRows.filter(e => this.printing || this.resF === 'all' || (!e.status && this.level(e) === this.resF)) },
        // The dropdowns own their value, so set it there; they then update course / actF
        pick(name, v) { document.querySelector('select[name=' + name + ']').closest('[x-data]').dispatchEvent(new CustomEvent('set-selected-values', { detail: v })) },
        sel: null,
@@ -526,7 +537,7 @@ permalink: /testpress/public_report_card/
     </div>
     <!-- Learning activities has one filter of its own -->
     <div x-show="view === 'learning'" class="-ms-1 sm:ms-0 sm:-me-2 [&>div]:space-y-0 [&_.fixed]:!min-w-48">
-      {{ select(name="rc-activity", dropdown_within=".rc-card", options=activity_types, selected_value="all", x_options="activityTypes", x_model="actF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm font-medium whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
+      {{ select(name="rc-activity", dropdown_within=".rc-card", options=activity_types, selected_value="all", x_options="activityTypes", x_model="actF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm !font-normal !text-gray-600 whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
     </div>
   </div>
 
@@ -536,10 +547,10 @@ permalink: /testpress/public_report_card/
   <div x-show="ready && !isEmpty && has('exams') && view === 'academic'" :class="ready && !isEmpty && has('exams') && 'print:!block'">
     <!-- Stats: ui-system stats_group (Preline "Brand Badge KPI Grid"), one box. A stat shows only when the course has it.
          A stat with nothing to open keeps the link's line empty, so the numbers stay level. -->
-    <div x-show="statKeys.length" class="px-5 pt-3 pb-5">
+    <div x-show="statKeys.length && !examsOnly" class="px-5 pt-3 pb-5">
       {% call stats_group(cols="", extra_attrs=':class="statCols"') %}
         {% for k, title in [["exams", "Exams attempted"], ["live", "Live classes attended"], ["one", "One-on-one sessions attended"]] %}
-        {% set value %}<span x-text="stats.{{ k }}.done"></span>{% endset %}
+        {% set value %}<span x-text="stats.{{ k }}.done" :class="stats.{{ k }}.low && 'text-red-600'"></span>{% endset %}
         {% set suffix %}<span x-text="'of ' + stats.{{ k }}.all"></span>{% endset %}
         {% set action %}<button type="button" @click="openStat('{{ k }}')" :class="!stats.{{ k }}.list.length && 'invisible'" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.{{ k }}.word"></span></button>{% endset %}
         {{ stats_group_item(title=title, value=value, suffix=suffix, action=action, extra_attrs='x-show="statKeys.includes(\'' + k + '\')" :class="statSpan(\'' + k + '\')"') }}
@@ -553,18 +564,18 @@ permalink: /testpress/public_report_card/
     <!-- Subject-wise performance: three in a row under the stats, no borders (a gray background on hover shows they open), lowest first (Preline progress with a title label).
          The first 6 show, View all opens the rest; print shows all. Each card opens the exams behind its number. Hidden with fewer than two subjects. -->
     <div x-show="load === 'part' || load === 'part_busy'" x-cloak class="pb-5">
-      <h2 class="px-5 pt-2 pb-2 leading-9 text-sm font-medium text-gray-800">Subject-wise performance</h2>
+      <h2 class="px-5 pt-2 pb-2 leading-9 text-base font-semibold text-gray-800">Subject-wise performance</h2>
       <div x-show="load === 'part_busy'">{{ part_skeleton() }}</div>
       <div x-show="load === 'part'">{{ load_error("Couldn't load subjects", "Everything else on this page has loaded.") }}</div>
     </div>
     <div x-show="load === 'ok' && subjects.length > 1" class="pb-5" x-data="{ all: false }" x-init="['subjF', 'course', 's', 'from', 'to'].forEach(k => $watch(k, () => all = false))">
       <div class="px-5 pt-2 pb-2 flex justify-between items-center gap-x-4">
         <div class="min-w-0 flex flex-wrap items-baseline gap-x-2">
-          <h2 class="text-sm font-medium text-gray-800">Subject-wise performance</h2>
-          <span class="text-[13px] leading-5 text-gray-500 whitespace-nowrap" x-text="((printing || subjF === 'all') ? '' : subjShown.length + ' of ') + subjects.length + ' subjects'"></span>
+          <h2 class="text-base font-semibold text-gray-800">Subject-wise performance</h2>
+          <span class="text-[13px] leading-5 text-gray-500 whitespace-nowrap" x-text="(subjFilter === 'all' ? '' : subjShown.length + ' of ') + subjects.length + ' subjects'"></span>
         </div>
-        <div class="shrink-0 -me-2 print:hidden">
-          {{ select(name="rc-subject-level", dropdown_within=".rc-card", options=subject_types, selected_value="all", x_model="subjF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm font-medium whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
+        <div x-show="subjects.length > 6" class="shrink-0 -me-2 print:hidden">
+          {{ select(name="rc-subject-level", dropdown_within=".rc-card", options=subject_types, selected_value="all", x_model="subjF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm !font-normal !text-gray-600 whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
         </div>
       </div>
       <div x-show="!subjShown.length" x-cloak>
@@ -592,22 +603,25 @@ permalink: /testpress/public_report_card/
     </div>
 
     <!-- List title and result filter (filters the list only, not the stats) -->
-    <div x-show="exams.length" class="px-5 pt-2 pb-2 flex justify-between items-center gap-x-4">
-      <h2 class="text-sm font-medium text-gray-800">Exams</h2>
-      <div class="-me-2 print:hidden">
-        {{ select(name="rc-result", dropdown_within=".rc-card", options=result_types, selected_value="all", x_model="resF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm font-medium whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
+    <div x-show="examRows.length || examsOnly" class="px-5 pt-2 pb-2 flex justify-between items-center gap-x-4">
+      <div class="min-w-0 flex flex-wrap items-baseline gap-x-2">
+        <h2 class="text-base font-semibold text-gray-800">Exams</h2>
+        <p x-show="examsOnly" class="text-[13px] leading-5 text-gray-500 whitespace-nowrap"><span x-text="stats.exams.done" :class="stats.exams.low && 'font-medium text-red-600'"></span><span x-text="' of ' + stats.exams.all + ' attempted'"></span><span x-show="stats.exams.list.length"> · <button type="button" @click="openStat('exams')" aria-haspopup="dialog" class="hover:text-gray-800 underline underline-offset-4 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 print:no-underline"><span class="print:hidden">View </span><span x-text="stats.exams.word"></span></button></span></p>
+      </div>
+      <div x-show="examRows.length" class="-me-2 print:hidden">
+        {{ select(name="rc-result", dropdown_within=".rc-card", options=result_types, selected_value="all", x_model="resF", padding_class="py-1.5 ps-2 pe-8", extra_classes="!border-0 !bg-transparent !text-sm !font-normal !text-gray-600 whitespace-nowrap max-sm:!ps-1 max-sm:!pe-7 [&>div:last-child]:!end-2") }}
       </div>
     </div>
 
     <!-- Empty -->
-    <div x-show="!exams.length && from" x-cloak>
+    <div x-show="!examRows.length && from" x-cloak>
       {{ empty_state(title="No exams in these dates", description="Exams taken in the selected dates show here with score and rank.", icon="clipboard-list", compact=true, wrap_card=false) }}
     </div>
-    <div x-show="!exams.length && !from" x-cloak>
+    <div x-show="!examRows.length && !from" x-cloak>
       {{ empty_state(title="No exams taken yet", description="Exams show here with score and rank once they're taken.", icon="clipboard-list", compact=true, wrap_card=false) }}
     </div>
 
-    <div x-show="exams.length && !shown.length" x-cloak>
+    <div x-show="examRows.length && !shown.length" x-cloak>
       {{ empty_state(title="No exams with this result", description="Pick another result to see more exams.", icon="clipboard-list", compact=true, wrap_card=false) }}
     </div>
 
@@ -623,30 +637,34 @@ permalink: /testpress/public_report_card/
       <template x-for="e in shown.slice(0, examN)" :key="e.id">
         <div>
           <!-- Row -->
-          <a :href="e.review || '#'" target="_blank" :aria-label="'View report for ' + e.title + ' (opens in a new tab)'"
-             class="group/row w-full py-3 px-5 grid grid-cols-12 items-center gap-x-6 gap-y-1 text-start hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
+          <!-- No marks, no report to open: plain row, no link or icon -->
+          <a :href="noMarks(e) ? null : e.review || '#'" target="_blank" :aria-label="noMarks(e) ? null : 'View report for ' + e.title + ' (opens in a new tab)'"
+             class="group/row w-full py-3 px-5 grid grid-cols-12 items-center gap-x-6 gap-y-1 text-start [&[href]]:hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
             <div class="col-span-11 md:col-span-4 min-w-0">
               <p class="text-sm font-medium text-gray-800 truncate" x-text="e.title"></p>
             </div>
-            <span class="md:hidden col-span-1 justify-self-end"><svg class="shrink-0 size-4 text-gray-400 group-hover/row:text-gray-700" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span>
+            <span x-show="!noMarks(e)" class="md:hidden col-span-1 justify-self-end"><svg class="shrink-0 size-4 text-gray-400 group-hover/row:text-gray-700" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span>
             
             <!-- Mobile: date, result and rank on one line -->
             <p class="md:hidden col-span-12 text-sm text-gray-600">
               <span x-text="rcDate(e.date) + ' · '"></span>
-              <span class="font-medium" :class="levelColor(e)" x-text="ep(e) + '%'"></span>
-              <span x-text="' · ' + em(e) + ' · Rank ' + e.rank + ' of ' + e.of"></span>
+              <span x-show="noMarks(e)" x-text="noMarks(e)"></span>
+              <template x-if="!noMarks(e)"><span><span class="font-medium" :class="levelColor(e)" x-text="ep(e) + '%'"></span>
+              <span x-text="' · ' + em(e) + ' · Rank ' + e.rank + ' of ' + e.of"></span></span></template>
             </p>
             <div class="hidden md:block col-span-2">
               <p class="text-sm text-gray-600 whitespace-nowrap" x-text="rcDate(e.date)"></p>
             </div>
             <div class="hidden md:block col-span-3">
-              <p class="flex items-center gap-x-2 text-sm whitespace-nowrap"><span class="font-medium" :class="levelColor(e)" x-text="ep(e) + '%'"></span><span class="text-xs text-gray-500" x-text="'· ' + em(e)"></span></p>
+              <p x-show="noMarks(e)" class="text-sm text-gray-500" x-text="noMarks(e)"></p>
+              <template x-if="!noMarks(e)"><p class="flex items-center gap-x-2 text-sm whitespace-nowrap"><span class="font-medium" :class="levelColor(e)" x-text="ep(e) + '%'"></span><span class="text-xs text-gray-500" x-text="'· ' + em(e)"></span></p></template>
             </div>
             <div class="hidden md:block col-span-2">
-              <p class="text-sm whitespace-nowrap"><span class="text-gray-800" x-text="e.rank"></span> <span class="text-gray-500" x-text="'of ' + e.of"></span></p>
+              <p x-show="noMarks(e)" class="text-sm text-gray-500">–</p>
+              <template x-if="!noMarks(e)"><p class="text-sm whitespace-nowrap"><span class="text-gray-800" x-text="e.rank"></span> <span class="text-gray-500" x-text="'of ' + e.of"></span></p></template>
             </div>
             <!-- Opens the exam's detailed report in a new tab -->
-            <div class="hidden md:flex col-span-1 justify-end"><svg class="shrink-0 size-4 text-gray-400 group-hover/row:text-gray-700" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></div>
+            <div class="hidden md:flex col-span-1 justify-end"><svg x-show="!noMarks(e)" class="shrink-0 size-4 text-gray-400 group-hover/row:text-gray-700" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></div>
           </a>
         </div>
       </template>
@@ -677,7 +695,7 @@ permalink: /testpress/public_report_card/
   <!-- Learning activities: one timeline, newest first, date headings with a plain list under each (no connector lines):
        small gaps inside a day, a larger one between days. Each item is one plain sentence with a small type line under it. -->
   <div x-show="ready && !isEmpty && view === 'learning'" class="break-before-page" :class="ready && !isEmpty && 'print:!block'">
-    <h2 class="hidden print:block break-after-avoid px-5 pt-6 text-sm font-medium text-gray-800">Learning activities</h2>
+    <h2 class="hidden print:block break-after-avoid px-5 pt-6 text-base font-semibold text-gray-800">Learning activities</h2>
     <div x-show="load === 'part_busy'" x-cloak>{{ part_skeleton(6) }}</div>
     <div x-show="load === 'part'" x-cloak>{{ load_error("Couldn't load learning activities", "Exams are still available under Academic performance.") }}</div>
 
