@@ -2,12 +2,27 @@
     {% from "../../../ui-system/components/breadcrumbs.html" import breadcrumb %}
     {% from "../../../ui-system/components/page-header.html" import page_header %}
     {% from "../../../ui-system/components/button.html" import button %}
+    {# A class has a summary to show either the old way (class.aiSummary, one session) or the new
+       way (more than one of class.sessions has its own); either way the two-column layout below
+       gives it the bigger, sticky-sidebar treatment. #}
+    {% set summarized_sessions = [] %}
+    {% if class.sessions %}
+        {% for s in class.sessions %}{% if s.aiSummary and ai_summaries[s.aiSummary] %}{% set _ = summarized_sessions.push(s) %}{% endif %}{% endfor %}
+    {% endif %}
+    {% set has_summary = (class.aiSummary and ai_summaries[class.aiSummary]) or summarized_sessions | length > 0 %}
     {% set header_actions %}
         {% if class.status == 'Completed' and class.timing %}
-            {% if class.recordingUrl %}
-                {{ button(text="View recording", variant="primary", icon="play", href=class.recordingUrl) }}
-            {% else %}
-                {{ button(text="Recording processing", variant="secondary", icon="loader", disabled=true) }}
+            {% if class.canRejoin %}
+                {# No recording button alongside Rejoin: with more than one session (or about to
+                   have one), "View recording" is ambiguous about which session it plays. The
+                   Sessions card below lists each one with its own, unambiguous action. #}
+                {{ button(text="Rejoin Live Class", variant="primary", icon="rotate-cw", href="#") }}
+            {% elif not class.sessions %}
+                {% if class.recordingUrl %}
+                    {{ button(text="View recording", variant="primary", icon="play", href=class.recordingUrl) }}
+                {% else %}
+                    {{ button(text="Recording processing", variant="secondary", icon="loader", disabled=true) }}
+                {% endif %}
             {% endif %}
         {% endif %}
     {% endset %}
@@ -28,8 +43,8 @@
     </div>
 
     {% from "../../../ui-system/components/card.html" import card %}
-    
-    <div class="grid lg:grid-cols-3 gap-6 {{ 'items-start' if class.aiSummary else 'items-stretch' }}">
+
+    <div class="grid lg:grid-cols-3 gap-6 {{ 'items-start' if has_summary else 'items-stretch' }}">
         <!-- Left Side (Bigger) -->
         <div class="lg:col-span-2 h-full flex flex-col gap-6">
             {% if class.status == 'Completed' and class.timing %}
@@ -346,19 +361,18 @@
                 </div>
             {% endcall %}
             {% endset %}
-            {% if not class.aiSummary %}{{ session_card | safe }}{% endif %}
+            {% if not has_summary %}{{ session_card | safe }}{% endif %}
 
-            {% if class.aiSummary and ai_summaries[class.aiSummary] %}
-                {% set summary = ai_summaries[class.aiSummary] %}
-                {% set summary_key = class.id %}
-                {% include "./ai_summary.html" %}
-            {% endif %}
+            {% include "./session_summary.html" %}
         </div>
-        
+
         <!-- Right Side (Smaller) -->
-        <div class="lg:col-span-1 {{ 'flex flex-col gap-6 lg:sticky lg:top-6' if class.aiSummary else 'h-full' }}">
+        <div class="lg:col-span-1 {{ 'flex flex-col gap-6 lg:sticky lg:top-6' if has_summary else 'h-full' }}">
             {# Ended class with an AI summary: Session Information sits here, above Participants, so the summary leads the page #}
-            {% if class.aiSummary %}{{ session_card | safe }}{% endif %}
+            {% if has_summary %}{{ session_card | safe }}{% endif %}
+            {# Wrapped so Participants and Sessions keep gap-6 spacing even when has_summary is false
+               and the parent above isn't a flex column (just stretched to the left column's height). #}
+            <div class="space-y-6 {{ 'h-full flex flex-col' if not has_summary }}">
             {% call card(padding="p-0", extra_classes="h-full flex flex-col") %}
                 <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700">
                     <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Participants</h3>
@@ -476,6 +490,8 @@
                     </div>
                 </div>
             {% endcall %}
+            {% include "./sessions_card.html" %}
+            </div>
         </div>
     </div>
 
