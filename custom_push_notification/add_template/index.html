@@ -577,7 +577,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-8749">
+         aria-describedby="tooltip-2029">
       
           <a href="/messages/admin/" class="relative shrink-0 h-8 w-8 inline-flex justify-center items-center border border-transparent text-gray-500 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700 focus:bg-gray-100 dark:focus:bg-neutral-700 rounded-full disabled:opacity-50 disabled:pointer-events-none focus:outline-none" aria-label="Messages">
             <i data-lucide="message-square" class="shrink-0 size-4"></i>
@@ -595,7 +595,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-8749"
+         id="tooltip-2029"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -2110,12 +2110,12 @@
      x-data="fileUpload({ maxSize: '1MB', acceptedFormats: 'png,jpg,jpeg'.split(',') })"
      @set-uploaded-file.window="if ($event.detail.name === 'push_image') { files = $event.detail.files || []; }">
   
-    <label for="push_image-7695" class="block mb-2 text-sm font-medium text-gray-800 dark:text-neutral-200">
+    <label for="push_image-7771" class="block mb-2 text-sm font-medium text-gray-800 dark:text-neutral-200">
       Image (optional)
     </label>
   
 
-  <input type="file" id="push_image-7695" name="push_image" x-ref="fileInput" class="sr-only" accept=".png,.jpg,.jpeg" @change="handleFileSelect" >
+  <input type="file" id="push_image-7771" name="push_image" x-ref="fileInput" class="sr-only" accept=".png,.jpg,.jpeg" @change="handleFileSelect" >
 
   <!-- Dropzone -->
   <div @dragover.prevent="isDragging = true"
@@ -3111,6 +3111,7 @@ document.addEventListener('alpine:init', () => {
             multiple: config.multiple || false,
             maxSize: 2 * 1024 * 1024, // default 2MB
             acceptedFormats: config.acceptedFormats || ['pdf'],
+            autoStart: config.autoStart !== false,
             files: [],
             isDragging: false,
             replaceIndex: null,
@@ -3206,7 +3207,7 @@ document.addEventListener('alpine:init', () => {
                         name: file.name,
                         size: this.formatBytes(file.size),
                         progress: 0,
-                        status: 'uploading',
+                        status: this.autoStart ? 'uploading' : 'ready',
                         errorMessage: '',
                         extension: file.name.split('.').pop().toLowerCase(),
                         url: /^image\//.test(file.type) ? URL.createObjectURL(file) : ''
@@ -3216,7 +3217,7 @@ document.addEventListener('alpine:init', () => {
                     const index = this.replaceIndex;
                     this.replaceIndex = null; // Reset
 
-                    this.simulateUpload(this.files[index]);
+                    if (this.autoStart) this.simulateUpload(this.files[index]);
                     return;
                 }
 
@@ -3237,26 +3238,38 @@ document.addEventListener('alpine:init', () => {
                         name: file.name,
                         size: this.formatBytes(file.size),
                         progress: 0,
-                        status: 'uploading',
+                        status: this.autoStart ? 'uploading' : 'ready',
                         errorMessage: '',
                         extension: file.name.split('.').pop().toLowerCase(),
                         url: /^image\//.test(file.type) ? URL.createObjectURL(file) : ''
                     };
 
                     this.files.push(fileObj);
-                    this.simulateUpload(this.files[this.files.length - 1]);
+                    if (this.autoStart) this.simulateUpload(this.files[this.files.length - 1]);
                 });
             },
 
-            simulateUpload(fileObj) {
-                const duration = 2000; // 2 seconds
+            startUpload(fileObj, duration) {
+                fileObj.status = 'uploading';
+                fileObj.progress = 0;
+                fileObj.errorMessage = '';
+                this.simulateUpload(fileObj, duration);
+            },
+
+            simulateUpload(fileObj, duration = 2000) {
                 const stepTime = 100;
                 const steps = duration / stepTime;
                 let currentStep = 0;
 
                 const interval = setInterval(() => {
+                    // Cancelled or replaced
+                    if (!this.files.includes(fileObj)) { clearInterval(interval); return; }
                     currentStep++;
                     fileObj.progress = Math.min(100, Math.round((currentStep / steps) * 100));
+                    // Lets the page show the progress of an upload it started
+                    if (!this.autoStart && currentStep < steps) {
+                        this.$dispatch('file-upload-changed', { name: this.$refs.fileInput.name, files: this.files });
+                    }
 
                     if (currentStep >= steps) {
                         clearInterval(interval);
