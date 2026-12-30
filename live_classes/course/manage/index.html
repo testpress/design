@@ -575,7 +575,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-9241">
+         aria-describedby="tooltip-2341">
       
           <a href="/messages/admin/" class="relative shrink-0 h-8 w-8 inline-flex justify-center items-center border border-transparent text-gray-500 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700 focus:bg-gray-100 dark:focus:bg-neutral-700 rounded-full disabled:opacity-50 disabled:pointer-events-none focus:outline-none" aria-label="Messages">
             <i data-lucide="message-square" class="shrink-0 size-4"></i>
@@ -593,7 +593,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-9241"
+         id="tooltip-2341"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -782,6 +782,8 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6"
      x-data="manageYoutubeClass()"
      @lc-state.window="load($event.detail)"
+     @class-hello.window="shareCounts()"
+     @class-counts.window="joined = $event.detail.joined; updatedAt = new Date($event.detail.updatedAt)"
      @modal-confirmed-end-class.window="endClass()"
      @file-upload-changed.window="if ($event.detail.name === 'recording') recordingChanged($event.detail.files)">
 
@@ -945,7 +947,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-9130">
+         aria-describedby="tooltip-6966">
       
 
   
@@ -988,7 +990,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-9130"
+         id="tooltip-6966"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -1075,7 +1077,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-7761">
+         aria-describedby="tooltip-9039">
       
 
   
@@ -1118,7 +1120,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-7761"
+         id="tooltip-9039"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -1711,34 +1713,313 @@
     
       
                 
-<div x-data="youtubeChat()" @chat-phase.window="setPhase($event.detail)" class="flex flex-col " :class="phase === 'upcoming' ? '' : 'h-[36rem]'">
+
+
+
+
+
+
+<div x-data="youtubeChat()" @chat-phase.window="setPhase($event.detail)" @class-chat.window="receive($event.detail)" @class-hello.window="share()"
+     @modal-confirmed-block-student.window="block()" class="flex flex-col " :class="phase === 'upcoming' ? '' : 'h-[36rem]'">
+    
     <div class="shrink-0 py-3 ps-5 pe-3 min-h-[3.75rem] flex justify-between items-center gap-3 border-b border-gray-200 dark:border-neutral-700">
-        <div class="min-w-0">
-            <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Live chat</h3>
-            
-        </div>
+        <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Live chat</h3>
         
-        <button type="button" x-show="phase === 'live'" @click="openWindow()"
+        <div class="shrink-0" x-show="phase === 'live'">
+            
+  
+  
+  
+  
+  
+
+  <div x-data="{
+         active: false,
+         top: 0, left: 0,
+         arrowOffset: '50%',
+         updatePosition() {
+           const trigger = this.$refs.trigger;
+           const tip = this.$refs.tip;
+           if (!trigger || !tip) return;
+           const r = trigger.getBoundingClientRect();
+           const placement = 'bottom';
+           const gap = 8;
+           // Force display to measure real dimensions (tip may still be hidden via x-show)
+           const wasHidden = tip.style.display === 'none' || getComputedStyle(tip).display === 'none';
+           if (wasHidden) tip.style.setProperty('display', 'block', 'important');
+           const tipW = tip.offsetWidth || 100;
+           const tipH = tip.offsetHeight || 28;
+           if (wasHidden) tip.style.removeProperty('display');
+           console.log('[tooltip] placement:', placement, '| trigger rect:', r, '| tipW:', tipW, '| tipH:', tipH);
+           if (placement === 'top') {
+             this.top  = r.top - tipH - gap;
+             this.left = r.left + (r.width - tipW) / 2;
+           } else if (placement === 'bottom') {
+             this.top  = r.bottom + gap;
+             this.left = r.left + (r.width - tipW) / 2;
+           } else if (placement === 'left') {
+             this.top  = r.top + (r.height - tipH) / 2;
+             this.left = r.left - tipW - gap;
+           } else if (placement === 'right') {
+             this.top  = r.top + (r.height - tipH) / 2;
+             this.left = r.right + gap;
+           }
+           // Clamp to viewport
+           const minL = 8, maxL = window.innerWidth - tipW - 8;
+           const origLeft = this.left;
+           this.left = Math.max(minL, Math.min(this.left, maxL));
+           if (placement === 'top' || placement === 'bottom') {
+             const triggerCenter = r.left + r.width / 2;
+             const shift = triggerCenter - this.left;
+             this.arrowOffset = Math.max(8, Math.min(shift, tipW - 8)) + 'px';
+           }
+           console.log('[tooltip] final top:', this.top, '| left:', this.left);
+         }
+       }"
+       @mouseenter="active = true; $nextTick(() => updatePosition())"
+       @mouseleave="active = false"
+       @focusin="active = true; $nextTick(() => updatePosition())"
+       @focusout="active = false"
+       @click="active = !active; if(active) $nextTick(() => updatePosition())"
+       @click.outside="active = false"
+       @keydown.escape.window="active = false"
+       @scroll.window.capture.passive="if(active) updatePosition()"
+       @resize.window.passive="if(active) updatePosition()"
+       class="relative inline-flex items-center align-middle cursor-pointer">
+
+    <!-- Trigger -->
+    <div x-ref="trigger"
+         class="inline-flex items-center justify-center"
+         aria-describedby="tooltip-7986">
+      
+        <button type="button" @click="openWindow()"
                 class="inline-flex items-center gap-x-1.5 py-1.5 px-2.5 text-[13px] font-medium rounded-lg text-gray-600 hover:bg-gray-100 focus:outline-none focus:bg-gray-100 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:focus:bg-neutral-700">
-            Open in new window <i data-lucide="external-link" class="shrink-0 size-3.5"></i>
+            Pop out chat <i data-lucide="picture-in-picture-2" class="shrink-0 size-3.5"></i>
         </button>
         
     </div>
 
+    <!-- Tooltip Card (fixed, escapes overflow containers) -->
+    <div x-show="active"
+         x-cloak
+         x-ref="tip"
+         id="tooltip-7986"
+         role="tooltip"
+         x-transition:enter="transition ease-out duration-150"
+         x-transition:enter-start="opacity-0 scale-95"
+         x-transition:enter-end="opacity-100 scale-100"
+         x-transition:leave="transition ease-in duration-100"
+         x-transition:leave-start="opacity-100 scale-100"
+         x-transition:leave-end="opacity-0 scale-95"
+         :style="{ top: top + 'px', left: left + 'px' }"
+         class="fixed z-[9999] py-1.5 px-2.5 bg-gray-900 dark:bg-white text-xs font-medium text-white dark:text-neutral-800 rounded-md shadow-2xs break-words whitespace-normal w-60">
+
+      Opens the chat in a small window. Keep it beside your slides to read and reply while you teach.
+
+      <!-- Arrow -->
+      
+        <span class="absolute bottom-full -translate-x-1/2 border-4 border-transparent border-b-gray-900 dark:border-b-white" :style="{ left: arrowOffset }"></span>
+      
+    </div>
+  </div>
+
+        </div>
+    </div>
+    
+
     <div x-ref="list" class="grow min-h-0 overflow-y-auto p-4 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-neutral-500">
         <div x-show="messages.length === 0" class="h-full flex flex-col items-center justify-center text-center px-6 py-6">
             <i data-lucide="message-circle" class="size-6 text-gray-400 dark:text-neutral-500"></i>
-            <p class="mt-3 text-sm font-medium text-gray-800 dark:text-neutral-200" x-text="phase === 'upcoming' ? 'Chat opens when the class starts' : 'No messages'"></p>
+            <p class="mt-3 text-sm font-medium text-gray-800 dark:text-neutral-200" x-text="phase === 'upcoming' ? 'Chat opens when the class starts' : phase === 'live' ? 'No messages yet' : 'No messages'"></p>
         </div>
         <div class="flex flex-col gap-y-5" x-show="messages.length">
             <template x-for="m in messages" :key="m.id">
-                <div class="flex gap-x-2" :class="m.own ? 'ms-8 justify-end' : 'me-8'">
+                <div class="flex gap-x-2" :class="m.own ? 'ms-8 justify-end' : moderating ? '' : 'me-8'">
                     <span x-show="!m.own" class="shrink-0 mt-auto size-8 inline-flex items-center justify-center rounded-full bg-gray-200 text-xs font-medium text-gray-700 dark:bg-neutral-700 dark:text-neutral-300" x-text="m.name.split(' ').map(w => w[0]).join('')"></span>
                     <div class="min-w-0">
-                        <p class="mb-1 px-2.5 text-xs text-gray-500 dark:text-neutral-400" :class="m.own && 'text-end'" x-text="m.name"></p>
-                        <div class="rounded-xl pt-2 pb-1.5 px-2.5 text-sm text-gray-800 dark:text-neutral-200 break-words" :class="m.own ? 'bg-primary-100 dark:bg-primary-500/20' : 'bg-gray-100 dark:bg-neutral-700'">
+                        <p class="mb-1 px-2.5 text-xs text-gray-500 dark:text-neutral-400" :class="m.own && 'text-end'"><span x-text="m.name"></span><span x-show="blocked.includes(m.name)" class="font-medium text-red-600 dark:text-red-400"> · Blocked</span></p>
+                        <div class="group flex items-center gap-x-1">
+                        <div class="min-w-0 rounded-xl pt-2 pb-1.5 px-2.5 text-sm text-gray-800 dark:text-neutral-200 break-words" :class="m.own ? 'bg-primary-100 dark:bg-primary-500/20' : 'bg-gray-100 dark:bg-neutral-700'">
                             <span x-text="m.text"></span>
                             <span class="ms-1 whitespace-nowrap text-[11px] text-gray-500 dark:text-neutral-400" x-text="m.time"></span>
+                        </div>
+                        
+                        <template x-if="moderating && !m.own">
+                            <div class="shrink-0 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                                
+
+
+
+
+<div x-data="{ 
+       open: false,
+       top: 0,
+       left: 'auto',
+       right: 'auto',
+       _triggerEl: null,
+       _menuEl: null,
+       _scrollHandler: null,
+       init() {
+         this.$watch('open', value => {
+           console.log('Watch open value:', value);
+           if (value) {
+             this.$dispatch('dropdown-opened');
+             console.log('Trigger ref:', this.$refs.trigger, 'Menu ref:', this.$refs.menu);
+             this._triggerEl = this.$refs.trigger;
+             this._menuEl = this.$refs.menu;
+             this._scrollHandler = this._scrollHandler || this.updatePosition.bind(this);
+             setTimeout(() => { 
+               console.log('Calling updatePosition from setTimeout');
+               this.updatePosition(); 
+             }, 0);
+             setTimeout(() => this.updatePosition(), 40);
+             window.addEventListener('scroll', this._scrollHandler, true);
+             window.addEventListener('resize', this._scrollHandler, true);
+           } else {
+             if (this._scrollHandler) {
+               window.removeEventListener('scroll', this._scrollHandler, true);
+               window.removeEventListener('resize', this._scrollHandler, true);
+             }
+           }
+         });
+       },
+       updatePosition() {
+         const trigger = this._triggerEl;
+         console.log('updatePosition called, trigger:', trigger);
+         if (!trigger) {
+           console.log('No trigger element found!');
+           return;
+         }
+         const rect = trigger.getBoundingClientRect();
+         console.log('Trigger bounding rect:', rect);
+         this.top = rect.bottom + 4;
+         const placement = 'bottom-end';
+         const adaptive = true;
+         console.log('Placement:', placement);
+          const menuWidth = this._menuEl ? this._menuEl.offsetWidth : 224;
+          const menuHeight = this._menuEl ? this._menuEl.offsetHeight : 160;
+          
+          if (placement === 'bottom-end' || placement === 'top-end') {
+            if (adaptive && rect.right < menuWidth) {
+              this.left = rect.left;
+              this.right = 'auto';
+            } else {
+              this.left = 'auto';
+              this.right = window.innerWidth - rect.right;
+            }
+            this.top = placement === 'bottom-end' ? rect.bottom + 4 : rect.top - menuHeight - 4;
+          } else if (placement === 'bottom-start' || placement === 'top-start') {
+            let leftPos = rect.left;
+            if (adaptive && (window.innerWidth - leftPos < menuWidth)) {
+              this.left = 'auto';
+              this.right = window.innerWidth - rect.right;
+            } else {
+              this.left = leftPos;
+              this.right = 'auto';
+            }
+            this.top = placement === 'bottom-start' ? rect.bottom + 4 : rect.top - menuHeight - 4;
+          }
+          // Flip up or down when the menu doesn't fit on its side but fits on the other (like the ui-system select)
+          if (adaptive && menuHeight) {
+            const below = rect.bottom + 4, above = rect.top - menuHeight - 4;
+            const fitsBelow = below + menuHeight <= window.innerHeight - 8, fitsAbove = above >= 8;
+            if (placement.startsWith('bottom') && !fitsBelow && fitsAbove) this.top = above;
+            else if (placement.startsWith('top') && !fitsAbove && fitsBelow) this.top = below;
+            else if (!fitsBelow && !fitsAbove) this.top = (window.innerHeight - below) >= rect.top ? below : Math.max(8, above);
+          }
+       }
+     }" 
+     @keydown.escape.window="open = false"
+     @dropdown-opened.window="if ($event.target !== $el) open = false"
+     class="inline-flex ">
+  
+  <!-- Trigger -->
+  <div @click="open = !open" class="cursor-pointer" x-ref="trigger">
+    
+      <button type="button" class="size-8 inline-flex justify-center items-center gap-x-2 rounded-full border border-transparent text-gray-500 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-700 disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden focus:bg-gray-100 dark:focus:bg-neutral-700 " aria-haspopup="menu" :aria-expanded="open.toString()">
+        <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+      </button>
+    
+  </div>
+
+  <!-- Dropdown Menu -->
+  <div x-show="open" 
+       x-ref="menu"
+       x-cloak
+       @click.outside="open = false"
+       x-transition:enter="transition ease-out duration-100"
+       x-transition:enter-start="opacity-0 scale-95"
+       x-transition:enter-end="opacity-100 scale-100"
+       x-transition:leave="transition ease-in duration-75"
+       x-transition:leave-start="opacity-100 scale-100"
+       x-transition:leave-end="opacity-0 scale-95"
+       class="fixed z-[9999] w-48 bg-white dark:bg-neutral-900 border border-transparent rounded-xl shadow-xl p-1"
+       x-bind:style="{ top: top + 'px', left: left === 'auto' ? 'auto' : left + 'px', right: right === 'auto' ? 'auto' : right + 'px' }"
+       role="menu"
+       aria-orientation="vertical">
+    
+      
+        
+          
+            
+            
+            
+            
+              
+              
+            
+            
+            
+            
+            <button type=button 
+               class="w-full flex items-center py-1.5 gap-x-3 px-2 rounded-lg text-[13px] font-normal text-start focus:outline-hidden focus:bg-gray-100 dark:focus:bg-neutral-800 text-gray-800 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800 focus:bg-gray-100 dark:focus:bg-neutral-800 "
+               
+               @click="open = false; remove(m)"
+               >
+              
+                
+                  <svg class="shrink-0 size-4 text-gray-500 dark:text-neutral-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                
+              
+              
+                Delete message
+              
+            </button>
+          
+        
+          
+            
+            
+            
+            
+              
+              
+            
+            
+            
+            
+            <button type=button 
+               class="w-full flex items-center py-1.5 gap-x-3 px-2 rounded-lg text-[13px] font-normal text-start focus:outline-hidden focus:bg-gray-100 dark:focus:bg-neutral-800 text-red-500 hover:bg-red-600/10 focus:bg-red-600/10 "
+               
+               @click="open = false; askBlock(m.name)" x-show="!blocked.includes(m.name)"
+               >
+              
+                
+                  <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                
+              
+              
+                Block student
+              
+            </button>
+          
+        
+      
+  </div>
+</div>
+
+                            </div>
+                        </template>
                         </div>
                     </div>
                 </div>
@@ -1756,6 +2037,191 @@
         </button>
     </form>
     <p x-show="phase === 'ended'" class="shrink-0 py-3 px-4 text-center text-sm text-gray-500 border-t border-gray-200 dark:text-neutral-400 dark:border-neutral-700">Chat closed when the class ended.</p>
+    <p class="sr-only" role="status" x-text="notice"></p>
+
+    
+
+
+
+
+
+
+
+<div x-data="{ 
+       open: false,
+       toggle() { this.open = !this.open; },
+       init() {
+         this.$watch('open', value => {
+           if (value) {
+             document.body.classList.add('overflow-hidden');
+             this.$nextTick(() => {
+               const autoFocusEl = this.$el.querySelector('[autofocus]');
+               if (autoFocusEl) {
+                 setTimeout(() => {
+                   autoFocusEl.focus();
+                   if (typeof autoFocusEl.setSelectionRange === 'function') {
+                     const len = autoFocusEl.value.length;
+                     autoFocusEl.setSelectionRange(len, len);
+                   }
+                 }, 50);
+               } else if (this.$refs.closeBtn) {
+                 this.$refs.closeBtn.focus();
+               }
+               if (window.lucide) { window.lucide.createIcons(); }
+             });
+           } else {
+             document.body.classList.remove('overflow-hidden');
+           }
+         });
+       }
+     }"
+     @open-modal-block-student.window="open = true"
+     @close-modal-block-student.window="open = false"
+     class="contents">
+
+  
+  
+
+  
+  <div x-show="open"
+       x-cloak
+       class="fixed inset-0 z-[10000] overflow-y-auto"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="modal-title-block-student">
+    
+    
+    <div x-show="open"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         @click="open = false"
+         class="fixed inset-0 bg-neutral-900/50 dark:bg-neutral-900/80 backdrop-blur-sm"></div>
+
+    
+    <div class="flex min-h-screen items-center justify-center p-4 text-center sm:p-0">
+      
+      
+      <div x-show="open"
+           x-transition:enter="transition ease-out duration-300"
+           x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+           x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
+           x-transition:leave="transition ease-in duration-200"
+           x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
+           x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+           @keydown.escape.window="open = false"
+           class="relative overflow-hidden rounded-xl bg-white dark:bg-neutral-800 text-start shadow-xl sm:my-8 w-full sm:max-w-md border border-gray-200 dark:border-neutral-700 flex flex-col max-h-[90vh]">
+        
+        
+        
+        <div class="py-2.5 px-4 flex justify-between items-center border-b border-gray-200 dark:border-neutral-700">
+          <div>
+            <h2 id="modal-title-block-student" x-text="&#39;Block &#39; + blocking + &#39;?&#39;" class="font-semibold text-gray-800 dark:text-neutral-200 text-sm sm:text-base">
+              Block student?
+            </h2>
+            
+          </div>
+          <button x-ref="closeBtn" type="button" @click="open = false" class="size-8 shrink-0 flex justify-center items-center gap-x-2 rounded-full border border-transparent bg-gray-50 dark:bg-neutral-800 text-gray-800 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-700 disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden focus:bg-gray-100 dark:focus:bg-neutral-700" aria-label="Close">
+            <span class="sr-only">Close</span>
+            <svg class="shrink-0 size-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+
+        
+
+        
+        <div class="overflow-y-auto p-5 flex-1 min-h-0 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-none [&::-webkit-scrollbar-track]:bg-gray-100 dark:[&::-webkit-scrollbar-track]:bg-neutral-700 [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-neutral-500 text-sm text-gray-700 dark:text-neutral-300">
+          
+        <p class="text-sm text-gray-600 dark:text-neutral-400">They can't send messages for the rest of this class. They can still watch, and their earlier messages stay in the chat.</p>
+    
+        </div>
+
+        
+        
+          <div class="p-4 flex justify-end gap-x-2">
+            
+              
+
+  
+  
+  
+
+  
+  
+
+  
+
+  
+  
+  
+  
+  
+  
+
+  
+    <button type="button" class="inline-flex items-center justify-center gap-x-1.5 font-medium rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden transition-colors py-2 px-3 text-sm bg-white border border-gray-200 text-gray-800 shadow-2xs hover:bg-gray-50 focus:bg-gray-50 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:focus:bg-neutral-700"   @click="open = false">
+  
+
+    
+    
+
+    Cancel
+
+    
+
+  
+    </button>
+  
+
+
+            
+            
+              
+
+  
+  
+  
+
+  
+  
+
+  
+
+  
+  
+  
+  
+  
+  
+
+  
+    <button type="button" class="inline-flex items-center justify-center gap-x-1.5 font-medium rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden transition-colors py-2 px-3 text-sm bg-red-500 border border-transparent text-white hover:bg-red-600 focus:bg-red-600 dark:focus:ring-offset-neutral-800"   @click="$dispatch('modal-confirmed-block-student'); open = false" >
+  
+
+    
+    
+
+    Block
+
+    
+
+  
+    </button>
+  
+
+
+            
+          </div>
+        
+
+      </div>
+    </div>
+  </div>
+</div>
+
 </div>
 
             
@@ -2196,7 +2662,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-6780">
+         aria-describedby="tooltip-9619">
       
                   <button type="button" @click.stop="removeFile(index)" class="relative text-gray-400 hover:text-gray-800 focus:outline-none focus:text-gray-800 dark:text-neutral-500 dark:hover:text-white dark:focus:text-white disabled:opacity-50 disabled:pointer-events-none" aria-label="Cancel upload">
                     <i data-lucide="pause" class="shrink-0 size-4"></i>
@@ -2208,7 +2674,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-6780"
+         id="tooltip-9619"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -2301,7 +2767,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-5386">
+         aria-describedby="tooltip-4382">
       
                     <button type="button" @click.stop="replaceIndex = index; $refs.fileInput.click()" class="relative text-gray-400 hover:text-gray-800 focus:outline-none focus:text-gray-800 dark:text-neutral-500 dark:hover:text-white dark:focus:text-white disabled:opacity-50 disabled:pointer-events-none cursor-pointer" aria-label="Replace file">
                       <i data-lucide="refresh-cw" class="shrink-0 size-4"></i>
@@ -2313,7 +2779,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-5386"
+         id="tooltip-4382"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -2401,7 +2867,7 @@
     <!-- Trigger -->
     <div x-ref="trigger"
          class="inline-flex items-center justify-center"
-         aria-describedby="tooltip-5539">
+         aria-describedby="tooltip-4236">
       
                     <button type="button" @click.stop="removeFile(index)" class="relative text-gray-400 hover:text-gray-800 focus:outline-none focus:text-gray-800 dark:text-neutral-500 dark:hover:text-white dark:focus:text-white disabled:opacity-50 disabled:pointer-events-none cursor-pointer" aria-label="Delete file">
                       <i data-lucide="trash-2" class="shrink-0 size-4"></i>
@@ -2413,7 +2879,7 @@
     <div x-show="active"
          x-cloak
          x-ref="tip"
-         id="tooltip-5539"
+         id="tooltip-4236"
          role="tooltip"
          x-transition:enter="transition ease-out duration-150"
          x-transition:enter-start="opacity-0 scale-95"
@@ -2940,6 +3406,17 @@
 </script>
 
 <script>
+    // Prototype: keeps the manage page and the chat window in step. Each listens only to the other.
+    const classSync = {
+        popup: false,
+        channel: 'BroadcastChannel' in window ? new BroadcastChannel('youtube-class-chat') : null,
+        get linked() { return this.channel && (!this.popup || window.opener); },
+        send(type, data) { if (this.linked) this.channel.postMessage({ popup: this.popup, type, data: JSON.parse(JSON.stringify(data)) }); }
+    };
+    if (classSync.channel) classSync.channel.onmessage = ({ data }) => {
+        if (classSync.linked && data.popup !== classSync.popup) window.dispatchEvent(new CustomEvent('class-' + data.type, { detail: data.data }));
+    };
+
     function youtubeChat() {
         const time = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
         const sample = [
@@ -2952,15 +3429,20 @@
             ['Rohan Das', 'Got it, thank you!']
         ];
         return {
-            phase: 'live', messages: [], draft: '',
-            setPhase({ phase, empty, keep }) {
+            phase: 'live', messages: [], draft: '', canModerate: true, blocked: [], blocking: '', notice: '',
+            get moderating() { return this.canModerate && this.phase === 'live'; },
+            setPhase({ phase, empty, keep, canModerate = true }) {
                 this.phase = phase;
-                if (keep) return;
+                if (phase !== 'live') window.dispatchEvent(new CustomEvent('close-modal-block-student'));
+                if (keep) return this.share();
+                this.canModerate = canModerate;
+                this.blocked = [];
                 const first = new Date();
                 if (phase === 'ended') { first.setHours(10, 22, 0, 0); } else { first.setMinutes(first.getMinutes() - 12); }
                 this.messages = empty ? [] : sample.map(([name, text, own], i) => ({
                     id: i, name, text, own: own === true, time: time(new Date(first.getTime() + i * 90000))
                 }));
+                if (!classSync.popup) this.share();
                 this.toEnd();
             },
             send() {
@@ -2968,10 +3450,38 @@
                 if (!text) return;
                 this.messages.push({ id: Date.now(), name: 'You', text, own: true, time: time(new Date()) });
                 this.draft = '';
+                this.share();
                 this.toEnd();
             },
+            remove(message) {
+                this.messages = this.messages.filter(m => m.id !== message.id);
+                this.notice = 'Message from ' + message.name + ' deleted';
+                this.share();
+            },
+            askBlock(name) {
+                this.blocking = name;
+                this.$dispatch('open-modal-block-student');
+            },
+            block() {
+                this.blocked.push(this.blocking);
+                this.notice = this.blocking + ' blocked from chat';
+                this.share();
+            },
+            share() { classSync.send('chat', { messages: this.messages, blocked: this.blocked, phase: this.phase }); },
+            receive({ messages, blocked, phase }) {
+                const added = messages.length > this.messages.length;
+                Object.assign(this, { messages, blocked, phase });
+                if (phase !== 'live') window.dispatchEvent(new CustomEvent('close-modal-block-student'));
+                if (added) this.toEnd();
+            },
             toEnd() { setTimeout(() => { this.$refs.list.scrollTop = this.$refs.list.scrollHeight; }, 50); }, // after the messages are drawn
-            openWindow() { window.open("/live_classes/course/chat/", 'youtube-class-chat', 'popup,width=420,height=680'); }
+            // At the right edge of the screen the page is on, centred top to bottom, to sit beside the slides
+            openWindow() {
+                const width = 420, height = Math.min(680, screen.availHeight);
+                const left = (screen.availLeft || 0) + screen.availWidth - width;
+                const top = (screen.availTop || 0) + Math.round((screen.availHeight - height) / 2);
+                window.open("/live_classes/course/chat/", 'youtube-class-chat', `popup,width=${width},height=${height},left=${left},top=${top}`);
+            }
         };
     }
 </script>
@@ -3010,6 +3520,7 @@
                 this.joined = state.endsWith('_empty') || this.phase === 'upcoming' ? { web: 0, desktop: 0, mobile: 0 }
                     : this.phase === 'ended' ? { web: 74, desktop: 26, mobile: 82 }
                     : { web: 61, desktop: 22, mobile: 65 };
+                this.shareCounts();
                 const failed = state === 'live_upload_failed';
                 this.$nextTick(() => {
                     window.dispatchEvent(new CustomEvent('chat-phase', { detail: { phase: this.phase, empty: this.total === 0 } }));
@@ -3041,8 +3552,10 @@
                     this.joined = { web: this.joined.web + 2, desktop: this.joined.desktop + 1, mobile: this.joined.mobile + 3 };
                     this.updatedAt = new Date();
                     this.refreshing = false;
+                    this.shareCounts();
                 }, 600);
             },
+            shareCounts() { classSync.send('counts', { joined: this.joined, updatedAt: this.updatedAt.getTime() }); },
 
             downloadAttendance() {
                 const names = ['Aarav Sharma', 'Diya Nair', 'Kabir Mehta', 'Meera Iyer', 'Rohan Das', 'Sana Khan', 'Vikram Rao', 'Ananya Pillai'];
