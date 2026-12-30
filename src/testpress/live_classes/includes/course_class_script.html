@@ -1,0 +1,89 @@
+    <script>
+        // saved: the details of a class being edited; phase: "upcoming", "live" or "ended"
+        function courseLiveClass(saved = {}, phase = '') {
+            const CLOSE_AFTER_HOURS = 4;
+            const MAX_MINUTES = 300; // PRD: 5 hours, still to be finalized
+            // Links to one video: watch?v=, live/, embed/ and youtu.be/ (not a channel or playlist)
+            const YOUTUBE_VIDEO = /^(https?:\/\/)?((www\.|m\.)?youtube\.com\/(watch\?(.*&)?v=|live\/|embed\/)|youtu\.be\/)[\w-]{11}([?&#\/].*)?$/i;
+
+            return {
+                course: '',
+                chapter: '',
+                provider: '',
+                access: 'everyone',
+                show_recorded_video: true,
+                title: '',
+                youtubeUrl: '',
+                startsAt: '',
+                duration: '',
+                ...saved,
+                submitted: false,
+                urlChecked: false,
+
+                init() {
+                    this.$watch('provider', (value) => {
+                        this.submitted = false;
+                        if (value) {
+                            setTimeout(() => {
+                                document.getElementById('basic-info-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }, 100);
+                        }
+                    });
+                },
+
+                get startDate() {
+                    const date = new Date(this.startsAt);
+                    return this.startsAt && !isNaN(date) ? date : null;
+                },
+                get startsInADay() {
+                    return !!this.startDate && this.startDate - Date.now() >= 24 * 60 * 60 * 1000;
+                },
+                get durationProblem() {
+                    if (String(this.duration).trim() === '') return 'Enter the duration.';
+                    const minutes = Number(this.duration);
+                    if (!(minutes > 0)) return 'Duration must be more than 0 minutes.';
+                    if (!Number.isInteger(minutes)) return 'Enter the duration in whole minutes.';
+                    if (minutes > MAX_MINUTES) return 'Duration can be up to 5 hours (300 minutes).';
+                    return '';
+                },
+                get closesAt() {
+                    if (!this.startDate || this.durationProblem) return '';
+                    const end = new Date(this.startDate.getTime() + Number(this.duration) * 60000 + CLOSE_AFTER_HOURS * 3600000);
+                    const day = end.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+                    return day + ' at ' + end.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+                },
+
+                // Only the YouTube form shows its own messages; the other providers keep the browser's
+                get errors() {
+                    const errors = { title: '', youtubeUrl: '', startsAt: '', duration: '' };
+                    if (this.provider !== 'youtube') return errors;
+
+                    const url = this.youtubeUrl.trim();
+                    if (url && !YOUTUBE_VIDEO.test(url) && (this.urlChecked || this.submitted)) {
+                        errors.youtubeUrl = "This isn't a YouTube video link. Open the live video on YouTube and copy its link.";
+                    }
+                    if (String(this.duration).trim() !== '') errors.duration = this.durationProblem;
+                    if (this.startDate && this.startDate < Date.now() - 60000 && !['live', 'ended'].includes(phase)) errors.startsAt = 'Pick a start time in the future.';
+
+                    if (this.submitted) {
+                        if (!this.title.trim()) errors.title = 'Enter a title.';
+                        if (!url) errors.youtubeUrl = 'Paste the YouTube link.';
+                        if (!this.startDate) errors.startsAt = 'Pick a start date and time.';
+                        errors.duration = this.durationProblem;
+                    }
+                    return errors;
+                },
+
+                submit(event) {
+                    if (this.provider !== 'youtube') return;
+                    event.preventDefault();
+                    this.submitted = true;
+                    if (Object.values(this.errors).some(Boolean)) {
+                        this.$nextTick(() => this.$root.querySelector('[aria-invalid="true"]')?.focus());
+                        return;
+                    }
+                    window.location.href = "{{ '/live_classes/' | url }}";
+                }
+            };
+        }
+    </script>

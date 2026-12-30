@@ -1,0 +1,247 @@
+{# Basic Information and Additional Configuration of a course live class, shared by create (course.html) and edit (course_edit.html).
+   phase: only on edit, "upcoming", "live" or "ended". A started class keeps its start time; an ended one also keeps its link, duration and chat. #}
+{% from "../../../ui-system/components/select.html" import select %}
+{% from "../../../ui-system/components/input.html" import input %}
+{% from "../../../ui-system/components/date-picker.html" import date_picker %}
+{% from "../../../ui-system/components/checkbox.html" import checkbox %}
+{% from "../../../ui-system/components/radio.html" import radio %}
+{% from "../../../ui-system/components/upload.html" import upload %}
+{% set started = phase == "live" or phase == "ended" %}
+{% set ended = phase == "ended" %}
+
+    {% set host_options = [
+        { "value": "1", "label": "Ravi Kumar" },
+        { "value": "2", "label": "Priya Sharma" },
+        { "value": "3", "label": "Amit Patel" },
+        { "value": "4", "label": "Sneha Reddy" }
+    ] %}
+
+    {% set batch_options = [
+        { "value": "b1", "label": "Morning Batch (2026)" },
+        { "value": "b2", "label": "Evening Batch (2026)" },
+        { "value": "b3", "label": "Weekend Intensive" }
+    ] %}
+
+            <!-- 2. Basic Information -->
+            <div id="basic-info-card" x-show="provider" x-cloak x-transition class="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden">
+                <div class="py-3 px-5 flex justify-between items-center bg-gray-50/50 dark:bg-neutral-800/50 border-b border-gray-200 dark:border-neutral-700">
+                    <h2 class="font-medium text-gray-800 dark:text-neutral-200">Basic Information</h2>
+                </div>
+                <div class="p-6 space-y-6">
+                    <div class="grid sm:grid-cols-2 gap-4">
+                        <div :class="provider === 'zoom' ? '' : 'sm:col-span-2'">
+                            {{ input(
+                                name="title",
+                                label="Title",
+                                placeholder="Enter live class title",
+                                required=true,
+                                x_model="title",
+                                x_error="errors.title"
+                            ) }}
+                        </div>
+                        <div x-show="provider === 'zoom'" x-cloak>
+                            {{ select(
+                                name="host_id",
+                                label="Host",
+                                placeholder="Select a host...",
+                                options=host_options,
+                                search=true,
+                                required=true
+                            ) }}
+                        </div>
+                    </div>
+                    <div x-show="provider === 'youtube'" x-cloak>
+                        {{ input(
+                            name="youtube_url",
+                            label="YouTube link",
+                            placeholder="https://www.youtube.com/live/…",
+                            required=true,
+                            disabled=ended,
+                            x_model="youtubeUrl",
+                            x_error="errors.youtubeUrl",
+                            extra_attrs='autocomplete="off" inputmode="url" @blur="urlChecked = youtubeUrl.trim() !== \'\'"',
+                            help_text="" if ended else "Paste the link of your YouTube live video. You start and end the live video on YouTube."
+                        ) }}
+                    </div>
+                    <div>
+                        <div class="grid sm:grid-cols-2 gap-4">
+                            <div>
+                                {{ date_picker(
+                                    name="scheduled_datetime",
+                                    label="Starts at",
+                                    placeholder="Select date and time",
+                                    datetime=true,
+                                    required=true,
+                                    min_date="" if phase else "today",
+                                    disabled=started,
+                                    x_model="startsAt",
+                                    x_error="errors.startsAt"
+                                ) }}
+                            </div>
+                            <div>
+                                {{ input(
+                                    name="duration",
+                                    label="Duration (in min)",
+                                    placeholder="e.g. 60",
+                                    required=true,
+                                    type="number",
+                                    disabled=ended,
+                                    x_model="duration",
+                                    x_error="errors.duration"
+                                ) }}
+                            </div>
+                        </div>
+                        <!-- YouTube: when the class closes by itself (planned end + 4 hours), in the same style as other help text -->
+                        {% if ended %}
+                        <p class="mt-1.5 text-xs text-gray-500 dark:text-neutral-400">This class has ended, so its YouTube link, start time and duration can't be changed.</p>
+                        {% else %}
+                        <p x-show="provider === 'youtube' && !errors.duration && !errors.startsAt" x-cloak aria-live="polite" class="mt-1.5 text-xs text-gray-500 dark:text-neutral-400" x-text="{% if phase == 'live' %}`The class has started, so its start time can't be changed. ` + ({% endif %}closesAt ? `If you don't end the class, it closes automatically on ${closesAt}.` : `If you don't end the class, it closes automatically 4 hours after its planned end.`{% if phase == 'live' %}){% endif %}"></p>
+                        {% endif %}
+                    </div>
+                    
+                    <div>
+                        {{ select(
+                            name="batches",
+                            label="Select Batches",
+                            placeholder="Select batches...",
+                            options=batch_options,
+                            selected_value="b1" if phase else "",
+                            multiple=true,
+                            help_text="Only learners from the selected batch can access this class. If no batch is selected, all learners who purchased this course can access it."
+                        ) }}
+                    </div>
+
+                    <!-- Cover Image (Optional for Zoom, Fermion, TPStreams, YouTube) -->
+                    <div x-show="provider === 'zoom' || provider === 'fermion' || provider === 'tpstreams' || provider === 'youtube'" x-cloak>
+                        {{ upload(
+                            name="cover_image",
+                            label="Cover Image (optional)",
+                            help_text="Images up to 5MB",
+                            accepted_formats="png,jpg,jpeg,webp",
+                            max_size="5MB",
+                            dropzone_title="Drop your cover image here or",
+                            icon="image"
+                        ) }}
+                    </div>
+                </div>
+            </div>
+
+
+            <!-- 5. Additional Configuration -->
+            <div x-show="provider" x-cloak x-transition class="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden">
+                <div class="py-3 px-5 flex justify-between items-center bg-gray-50/50 dark:bg-neutral-800/50 border-b border-gray-200 dark:border-neutral-700">
+                    <h2 class="font-medium text-gray-800 dark:text-neutral-200">Additional Configuration</h2>
+                </div>
+                
+                <div class="p-6 space-y-4">
+                    <!-- General Settings -->
+                    <div class="space-y-4">
+                        <!-- Live chat first: the setting admins change most for a YouTube class -->
+                        <div x-show="provider === 'youtube'" x-cloak>
+                            {{ checkbox(
+                                name="youtube_chat",
+                                label="Enable live chat",
+                                description="Live chat is closed because the class has ended." if ended else "Students chat here in the class, not on YouTube.",
+                                checked=true,
+                                disabled=ended
+                            ) }}
+                        </div>
+                        <!-- Shown only when the class starts 24 hours or more from now, as in the product -->
+                        <div x-show="provider === 'youtube' && startsInADay" x-cloak>
+                            {{ checkbox(
+                                name="send_reminder_email",
+                                label="Remind participants 24 hours before class",
+                                description="Participants get the calendar invite when you schedule the class. Turn this on to also send them an email reminder 24 hours before it starts."
+                            ) }}
+                        </div>
+                        {{ checkbox(
+                            name="allow_free_preview",
+                            label="Allow free preview",
+                            description="If enabled this content can be previewed before purchasing the course."
+                        ) }}
+                        <div>
+                            {% set recording_description %}<span x-show="provider !== 'youtube'">Allow users to access the recorded video of the meeting after it ends.</span><span x-show="provider === 'youtube'" x-cloak>Students can watch the recording after you upload it to this class. It isn't imported from YouTube.</span>{% endset %}
+                            {{ checkbox(
+                                name="show_recorded_video",
+                                label="Show recorded video",
+                                description=recording_description | safe,
+                                checked=true,
+                                x_model="show_recorded_video"
+                            ) }}
+                            <div x-show="show_recorded_video && provider !== 'tpstreams' && provider !== 'fermion' && provider !== 'youtube'" x-cloak x-transition class="md:w-1/2 mt-4 pl-7">
+                                {{ input(
+                                    name="recording_watch_percentage",
+                                    label="Required recording watch percentage",
+                                    type="number",
+                                    value="80",
+                                    help_text="Percentage required to mark the recorded video as completed"
+                                ) }}
+                            </div>
+                        </div>
+                        {{ checkbox(
+                            name="bypass_progressive_lock",
+                            label="Bypass progressive lock",
+                            description="Enabling this will allow user access irrespective of the progressive lock setting on the course."
+                        ) }}
+                    </div>
+
+                    <!-- Provider Specific Settings -->
+                    <div class="space-y-4" x-show="provider === 'fermion' || provider === 'zoom' || provider === 'teams' || provider === 'tpstreams'" x-cloak>
+                        <div>
+                            
+                            <!-- Fermion -->
+                            <div x-show="provider === 'fermion'" class="space-y-4" x-cloak>
+                                {{ checkbox(
+                                    name="fermion_stage",
+                                    label="Add everyone on stage",
+                                    description="When enabled, all participants will be added on stage by default when the live stream starts."
+                                ) }}
+                                {{ checkbox(
+                                    name="skip_join_screen",
+                                    label="Skip join screen for students",
+                                    description="When enabled, students will bypass the mic/camera confirmation screen and join directly."
+                                ) }}
+                            </div>
+
+                            <!-- Zoom -->
+                            <div x-show="provider === 'zoom'" class="space-y-4" x-cloak>
+                                <div class="space-y-4">
+                                    {{ checkbox(
+                                        name="zoom_strict_playback",
+                                        label="Enforce Strict Recording Playback",
+                                        description="Learners must watch sequentially. Seeking and fast-forwarding are disabled."
+                                    ) }}
+                                    {{ checkbox(
+                                        name="zoom_auto_import",
+                                        label="Auto Import Recording",
+                                        description="Zoom recording and attendance will be imported automatically.",
+                                        checked=true
+                                    ) }}
+                                </div>
+                            </div>
+
+                            <!-- Teams -->
+                            <div x-show="provider === 'teams'" class="space-y-4" x-cloak>
+                            </div>
+
+                            <!-- TPStreams -->
+                            <div x-show="provider === 'tpstreams'" class="space-y-6" x-cloak>
+                                <div class="space-y-3">
+                                    <label class="block font-medium text-gray-800 dark:text-neutral-200 text-sm">Stream Latency</label>
+                                    <div class="flex flex-wrap gap-4">
+                                        {{ radio(name="stream_latency", id="latency_normal", label="Normal Latency", value="normal", checked=true) }}
+                                        {{ radio(name="stream_latency", id="latency_low", label="Low Latency", value="low") }}
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    {{ checkbox(
+                                        name="tpstreams_chat",
+                                        label="Enable live chat",
+                                        checked=true
+                                    ) }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
