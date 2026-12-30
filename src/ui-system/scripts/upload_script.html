@@ -4,6 +4,7 @@
             multiple: config.multiple || false,
             maxSize: 2 * 1024 * 1024, // default 2MB
             acceptedFormats: config.acceptedFormats || ['pdf'],
+            autoStart: config.autoStart !== false,
             files: [],
             isDragging: false,
             replaceIndex: null,
@@ -99,7 +100,7 @@
                         name: file.name,
                         size: this.formatBytes(file.size),
                         progress: 0,
-                        status: 'uploading',
+                        status: this.autoStart ? 'uploading' : 'ready',
                         errorMessage: '',
                         extension: file.name.split('.').pop().toLowerCase(),
                         url: /^image\//.test(file.type) ? URL.createObjectURL(file) : ''
@@ -109,7 +110,7 @@
                     const index = this.replaceIndex;
                     this.replaceIndex = null; // Reset
 
-                    this.simulateUpload(this.files[index]);
+                    if (this.autoStart) this.simulateUpload(this.files[index]);
                     return;
                 }
 
@@ -130,26 +131,38 @@
                         name: file.name,
                         size: this.formatBytes(file.size),
                         progress: 0,
-                        status: 'uploading',
+                        status: this.autoStart ? 'uploading' : 'ready',
                         errorMessage: '',
                         extension: file.name.split('.').pop().toLowerCase(),
                         url: /^image\//.test(file.type) ? URL.createObjectURL(file) : ''
                     };
 
                     this.files.push(fileObj);
-                    this.simulateUpload(this.files[this.files.length - 1]);
+                    if (this.autoStart) this.simulateUpload(this.files[this.files.length - 1]);
                 });
             },
 
-            simulateUpload(fileObj) {
-                const duration = 2000; // 2 seconds
+            startUpload(fileObj, duration) {
+                fileObj.status = 'uploading';
+                fileObj.progress = 0;
+                fileObj.errorMessage = '';
+                this.simulateUpload(fileObj, duration);
+            },
+
+            simulateUpload(fileObj, duration = 2000) {
                 const stepTime = 100;
                 const steps = duration / stepTime;
                 let currentStep = 0;
 
                 const interval = setInterval(() => {
+                    // Cancelled or replaced
+                    if (!this.files.includes(fileObj)) { clearInterval(interval); return; }
                     currentStep++;
                     fileObj.progress = Math.min(100, Math.round((currentStep / steps) * 100));
+                    // Lets the page show the progress of an upload it started
+                    if (!this.autoStart && currentStep < steps) {
+                        this.$dispatch('file-upload-changed', { name: this.$refs.fileInput.name, files: this.files });
+                    }
 
                     if (currentStep >= steps) {
                         clearInterval(interval);

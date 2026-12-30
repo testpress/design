@@ -1,0 +1,320 @@
+---
+title: YouTube Live Class Detail
+tags: testpress
+date: 2026-12-30
+permalink: "/live_classes/course/manage/"
+view: "admin live class"
+---
+
+{% extends "layouts/admin_base.html" %}
+
+{% block body_class %}overflow-y-scroll min-h-screen bg-gray-50 dark:bg-neutral-900{% endblock body_class %}
+
+{% block content %}
+{% from "../../ui-system/components/breadcrumbs.html" import breadcrumb %}
+{% from "../../ui-system/components/page-header.html" import page_header %}
+{% from "../../ui-system/components/button.html" import button %}
+{% from "../../ui-system/components/card.html" import card %}
+{% from "../../ui-system/components/stats-group.html" import stats_group, stats_group_item %}
+{% from "../../ui-system/components/badge.html" import badge %}
+{% from "../../ui-system/components/tooltip.html" import tooltip %}
+{% from "../../ui-system/components/modal.html" import modal %}
+{% from "../../ui-system/components/toast.html" import toast_provider %}
+
+{# One URL for every state (?state=<id>), with the same switcher as the Live Class Detail page #}
+{% set lc_groups = [
+    { name: "Before the class", states: [["upcoming", "Upcoming"]] },
+    { name: "During the class", states: [["live", "Live"], ["live_empty", "Live, no students yet"], ["live_no_chat", "Live, chat turned off"], ["live_upload_failed", "Live, recording upload failed"]] },
+    { name: "After the class", states: [["ended", "Ended"], ["ended_empty", "Ended, nobody joined"], ["ended_processing", "Recording processing"], ["ended_failed", "Recording processing failed"], ["ended_recording", "Recording available"]] }
+] %}
+<script>
+    window.lcState = () => {
+        const ids = {{ lc_groups | dump | safe }}.flatMap(g => g.states.map(s => s[0]));
+        const s = new URLSearchParams(location.search).get('state');
+        return ids.includes(s) ? s : 'live';
+    };
+</script>
+
+{% macro row(icon, label) %}
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
+    <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
+        <i data-lucide="{{ icon }}" class="size-4 shrink-0 mt-0.5"></i> {{ label }}
+    </dt>
+    <dd class="min-w-0 text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ caller() }}</dd>
+</div>
+{% endmacro %}
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6"
+     x-data="manageYoutubeClass()"
+     @lc-state.window="load($event.detail)"
+     @modal-confirmed-end-class.window="endClass()"
+     @file-upload-changed.window="if ($event.detail.name === 'recording') recordingChanged($event.detail.files)">
+
+    <div class="space-y-2">
+        {{ breadcrumb({
+            items: [
+                { label: "Live Classes", href: "/live_classes/" | url },
+                { label: "Kinematics: live doubt session" }
+            ]
+        }) }}
+        {{ page_header(title="Kinematics: live doubt session") }}
+    </div>
+
+    <div class="grid lg:grid-cols-3 gap-6 items-start">
+        <div class="space-y-6 min-w-0 lg:col-span-2">
+
+            <!-- Students joined: a running total, not how many are watching right now -->
+            {% call card(padding="p-0") %}
+                <div class="p-5 space-y-6">
+                    <div class="flex justify-between items-start gap-3">
+                        <div>
+                            <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Students joined</h3>
+                            <p class="text-sm text-gray-500 dark:text-neutral-400" x-text="joinedNote"></p>
+                        </div>
+                        <div class="shrink-0 flex items-center gap-1" x-show="phase !== 'upcoming'">
+                            <div x-show="phase === 'live'">
+                                {% set refresh_trigger %}{{ button(variant="ghost", icon="refresh-cw", size="lg", extra_attrs='aria-label="Refresh" @click="refresh()" :disabled="refreshing ? true : false"') }}{% endset %}
+                                {{ tooltip(content="Refresh", trigger=refresh_trigger, placement="top", width="whitespace-nowrap") }}
+                            </div>
+                            <div x-show="total > 0">
+                                {% set download_trigger %}{{ button(variant="ghost", icon="download", size="lg", extra_attrs='aria-label="Download attendance" @click="downloadAttendance()"') }}{% endset %}
+                                {{ tooltip(content="Download attendance", trigger=download_trigger, placement="top", width="whitespace-nowrap") }}
+                            </div>
+                        </div>
+                    </div>
+                    {% call stats_group(cols="grid-cols-2 sm:grid-cols-4", lines=false, extra_attrs='x-show="phase !== \'upcoming\'" aria-live="polite"') %}
+                        {% for item in [["Total students", "total"], ["Web", "joined.web"], ["Desktop app", "joined.desktop"], ["Mobile app", "joined.mobile"]] %}
+                        {{ stats_group_item(title=item[0], value='<span x-text="' + item[1] + '"></span>', lines=false) }}
+                        {% endfor %}
+                    {% endcall %}
+                </div>
+            {% endcall %}
+
+            <!-- Same card as the Live Class Detail page -->
+            {% call card(padding="p-0") %}
+                <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700 flex justify-between items-center">
+                    <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Session Information</h3>
+                    <span x-show="phase === 'upcoming'">{{ badge(text="Upcoming", variant="warning", icon="clock") }}</span>
+                    <span x-show="phase === 'live'">{{ badge(text="Live", variant="danger", icon="radio") }}</span>
+                    <span x-show="phase === 'ended'">{{ badge(text="Completed", variant="success", icon="check") }}</span>
+                </div>
+                <div class="p-5 space-y-6">
+                <div class="rounded-xl bg-white border border-gray-200 p-6 dark:bg-neutral-800 dark:border-neutral-700 flex flex-col items-center justify-center gap-5 text-center">
+                    <div>
+                        <h4 class="text-lg font-medium text-gray-800 dark:text-neutral-200" x-text="{ upcoming: 'Starts in 3 days', live: 'This live class is currently in progress.', ended: 'Live class ended' }[phase]"></h4>
+                        <p class="text-sm text-gray-600 dark:text-neutral-400 mt-1" x-text="statusTime"></p>
+                        <p x-show="recording" x-cloak class="text-sm text-gray-600 dark:text-neutral-400 mt-1" x-text="recordingNote"></p>
+                    </div>
+                    <div class="flex flex-wrap justify-center items-center gap-3">
+                        {{ button(text="Edit Class", variant="secondary", icon="pencil", href="#", extra_attrs=':href="editUrl"') }}
+                        {{ button(text='<span x-text="uploadLabel"></span>', variant="secondary", icon="upload", extra_attrs='x-show="phase === \'live\'" @click="$dispatch(\'open-modal-upload-recording\')"') }}
+                        {{ button(text='<span x-text="uploadLabel"></span>', variant="primary", icon="upload", extra_attrs='x-show="phase === \'ended\' && (!recording || recording === \'failed\')" x-cloak @click="$dispatch(\'open-modal-upload-recording\')"') }}
+                        {# Same two buttons as the Live Class Detail page #}
+                        {{ button(text="Recording processing", variant="secondary", icon="loader", disabled=true, extra_attrs='x-show="recording === \'processing\'" x-cloak') }}
+                        {{ button(text="View Recording", variant="primary", icon="play", href="#recording", extra_attrs='x-show="recording === \'ready\'" x-cloak') }}
+                        {{ button(text="End class", variant="danger", extra_attrs='x-show="phase === \'live\'" @click="$dispatch(\'open-modal-end-class\')"') }}
+                    </div>
+                </div>
+                <dl class="space-y-4">
+                    {% call row("calendar", "Scheduled") %}<span x-text="scheduled"></span> <span class="text-gray-500 dark:text-neutral-500">· 1 h</span>{% endcall %}
+                    {% call row("video", "Provider") %}YouTube{% endcall %}
+                    {% call row("link", "YouTube link") %}
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <a :href="youtubeUrl" target="_blank" rel="noopener" class="min-w-0 break-all font-medium text-primary-600 hover:underline dark:text-primary-500" x-text="youtubeUrl"></a>
+                            <button type="button" @click="copyLink()" class="inline-flex items-center gap-x-1.5 text-gray-500 hover:text-gray-800 focus:outline-none focus:text-gray-800 dark:text-neutral-400 dark:hover:text-neutral-200 dark:focus:text-neutral-200">
+                                <i data-lucide="copy" class="size-3.5"></i><span x-text="copied ? 'Copied' : 'Copy'"></span>
+                            </button>
+                        </div>
+                    {% endcall %}
+                    {% call row("tag", "Type") %}Course-based{% endcall %}
+                    <div x-show="chatOn">{% call row("graduation-cap", "Course") %}JEE Main Physics 2026{% endcall %}</div>
+                    {% call row("book-open", "Chapter") %}Kinematics{% endcall %}
+                    <div x-show="chatOn">{% call row("user", "Host") %}Anil Desai{% endcall %}</div>
+                    {% call row("message-circle", "Live chat") %}<span x-text="chatOn ? 'On' : 'Off'"></span>{% endcall %}
+                </dl>
+                </div>
+            {% endcall %}
+        </div>
+
+        <!-- Chat off: the Participants card from the Live Class Detail page, so the page keeps two columns -->
+        <div x-show="!chatOn" x-cloak class="min-w-0">
+            {% call card(padding="p-0") %}
+                <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700">
+                    <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Participants</h3>
+                </div>
+                <div class="p-5 space-y-6">
+                    <div>
+                        <h2 class="text-sm font-medium text-gray-500 dark:text-neutral-500">Course enrolled students</h2>
+                        <p class="mt-3 text-sm text-gray-900 dark:text-neutral-200 flex items-center gap-2"><i data-lucide="graduation-cap" class="size-4 text-gray-400"></i>JEE Main Physics 2026</p>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-medium text-gray-500 dark:text-neutral-500">Instructor</h2>
+                        {% for c in live_classes %}{% if c.id == 24 %}
+                        <a href="#" class="mt-3 flex items-center space-x-3 group min-w-0">
+                            <img alt="" src="{{ c.host.avatar }}" class="size-8 shrink-0 rounded-full">
+                            <div class="min-w-0">
+                                <div class="text-sm font-medium text-gray-900 group-hover:text-primary-600 group-hover:underline dark:text-neutral-200 dark:group-hover:text-primary-500 transition-colors truncate">{{ c.host.name }}</div>
+                                <div class="text-xs text-gray-500 dark:text-neutral-500 truncate">{{ c.host.email }}</div>
+                            </div>
+                        </a>
+                        {% endif %}{% endfor %}
+                    </div>
+                </div>
+            {% endcall %}
+        </div>
+
+        <div x-show="chatOn" class="min-w-0">
+            {% call card(padding="p-0", extra_classes="overflow-hidden") %}
+                {% include "./includes/youtube_chat.html" %}
+            {% endcall %}
+        </div>
+    </div>
+
+    {% call modal(id="end-class", title="End this class?", variant="danger", confirm_text="End class", cancel_text="Cancel") %}
+        <div class="space-y-3 text-sm text-gray-600 dark:text-neutral-400">
+            <p class="font-medium text-gray-800 dark:text-neutral-200">You can't reopen the class after you end it.</p>
+            <ul class="list-disc ps-5 space-y-1.5">
+                <li>No more students can join, and chat closes.</li>
+                <li>Students already watching can continue until they refresh or leave the page.</li>
+                <li>The live video on YouTube keeps running. Stop it on YouTube.</li>
+            </ul>
+        </div>
+    {% endcall %}
+
+    {% include "./includes/upload_recording_modal.html" %}
+</div>
+
+{{ toast_provider() }}
+{% include "./includes/prototype.html" %}
+{% endblock content %}
+
+{% block script %}
+{% include "../../ui-system/scripts/upload_script.html" %}
+{% include "./includes/youtube_chat_script.html" %}
+<script>
+    function manageYoutubeClass() {
+        const time = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        const date = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        const dateTime = d => (d.toDateString() === new Date().toDateString() ? 'Today' : date(d)) + ', ' + time(d);
+
+        return {
+            state: '', phase: 'live', recording: '', upload: { status: '', progress: 0 }, chatOn: true,
+            start: new Date(), endedAt: new Date(), updatedAt: new Date(),
+            joined: { web: 0, desktop: 0, mobile: 0 },
+            refreshing: false, copied: false,
+            youtubeUrl: 'https://www.youtube.com/live/dQw4w9WgXcQ',
+
+            init() { this.load(window.lcState()); },
+
+            // Sample data per state. Same class and dates as the edit form.
+            load(state) {
+                this.state = state;
+                this.phase = state.split('_')[0];
+                this.chatOn = state !== 'live_no_chat';
+                this.recording = { ended_processing: 'processing', ended_recording: 'ready', ended_failed: 'failed' }[state] || '';
+                const start = new Date();
+                if (this.phase === 'live') {
+                    start.setMinutes(start.getMinutes() - 20, 0, 0);
+                } else {
+                    start.setDate(start.getDate() + (this.phase === 'ended' ? -1 : 3));
+                    start.setHours(10, 0, 0, 0);
+                }
+                this.start = start;
+                this.endedAt = new Date(start.getTime() + 68 * 60000);
+                this.updatedAt = new Date();
+                this.joined = state.endsWith('_empty') || this.phase === 'upcoming' ? { web: 0, desktop: 0, mobile: 0 }
+                    : this.phase === 'ended' ? { web: 74, desktop: 26, mobile: 82 }
+                    : { web: 61, desktop: 22, mobile: 65 };
+                const failed = state === 'live_upload_failed';
+                this.$nextTick(() => {
+                    window.dispatchEvent(new CustomEvent('chat-phase', { detail: { phase: this.phase, empty: this.total === 0 } }));
+                    this.setRecordingFile(failed ? [{ name: 'kinematics-live-doubt-session.mp4', size: '1.2 GB', progress: 46, status: 'error', errorMessage: "Upload failed. Check your internet connection and try again." }] : []);
+                    window.dispatchEvent(new CustomEvent((failed ? 'open' : 'close') + '-modal-upload-recording'));
+                });
+            },
+
+            get total() { return this.joined.web + this.joined.desktop + this.joined.mobile; },
+            get scheduled() { return dateTime(this.start) + ' – ' + time(new Date(this.start.getTime() + 60 * 60000)); },
+            // Start + duration + 4 hours
+            get closesAt() { return new Date(this.start.getTime() + 5 * 60 * 60000); },
+            get statusTime() {
+                if (this.phase === 'upcoming') return 'Students can join from ' + dateTime(this.start) + '.';
+                if (this.phase === 'live') return 'Started at ' + time(this.start) + ' · Closes automatically at ' + time(this.closesAt);
+                return 'Ended ' + dateTime(this.endedAt).replace('Today', 'today');
+            },
+            get joinedNote() {
+                if (this.phase === 'upcoming') return 'The count appears here once the class starts.';
+                if (this.phase === 'ended') return this.total ? 'Each student is counted once.' : 'No students joined this class.';
+                return (this.total ? 'Total so far, each student counted once.' : 'No students have joined yet.') + ' Updated ' + time(this.updatedAt) + '.';
+            },
+            get editUrl() { return "{{ '/live_classes/course/edit/' | url }}" + (this.phase === 'upcoming' ? '' : this.phase + '/'); },
+
+            refresh() {
+                this.refreshing = true;
+                setTimeout(() => {
+                    // The count only goes up; it does not drop when students leave
+                    this.joined = { web: this.joined.web + 2, desktop: this.joined.desktop + 1, mobile: this.joined.mobile + 3 };
+                    this.updatedAt = new Date();
+                    this.refreshing = false;
+                }, 600);
+            },
+
+            downloadAttendance() {
+                const names = ['Aarav Sharma', 'Diya Nair', 'Kabir Mehta', 'Meera Iyer', 'Rohan Das', 'Sana Khan', 'Vikram Rao', 'Ananya Pillai'];
+                const platforms = [].concat(Array(this.joined.web).fill('Web'), Array(this.joined.desktop).fill('Desktop'), Array(this.joined.mobile).fill('Mobile'));
+                const span = (this.phase === 'live' ? Date.now() : this.endedAt.getTime()) - this.start.getTime();
+                const rows = platforms.map((platform, i) => {
+                    const at = new Date(this.start.getTime() + span * i / platforms.length);
+                    return [10421 + i, names[i % names.length], '"' + date(at) + ', ' + time(at) + '"', platform, 48213, 'Kinematics: live doubt session'].join(',');
+                });
+                const csv = ['Student ID,Student Name,Joined At,Platform,Live Class ID,Live Class Name'].concat(rows).join('\n');
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+                a.download = 'attendance-kinematics-live-doubt-session.csv';
+                a.click();
+                URL.revokeObjectURL(a.href);
+            },
+
+            copyLink() {
+                const done = () => { this.copied = true; setTimeout(() => this.copied = false, 2000); };
+                if (navigator.clipboard) navigator.clipboard.writeText(this.youtubeUrl).then(done, () => {});
+            },
+
+            endClass(message = 'Class ended') {
+                this.phase = 'ended';
+                this.endedAt = new Date();
+                window.dispatchEvent(new CustomEvent('chat-phase', { detail: { phase: 'ended', empty: false, keep: true } }));
+                this.$dispatch('toast', { title: message, variant: 'success' });
+            },
+
+            get uploadLabel() {
+                if (this.upload.status === 'uploading') return 'Uploading ' + this.upload.progress + '%';
+                if (this.upload.status === 'error') return 'Upload failed';
+                return this.recording === 'failed' ? 'Upload again' : 'Upload recording';
+            },
+            get recordingNote() {
+                return {
+                    processing: "Recording is being processed. Students can watch it once it's ready.",
+                    ready: 'The recording of this session is now available to watch.',
+                    failed: "The recording couldn't be processed. Upload it again."
+                }[this.recording] || '';
+            },
+
+            setRecordingFile(files) {
+                window.dispatchEvent(new CustomEvent('set-uploaded-file', { detail: { name: 'recording', files } }));
+            },
+            recordingChanged(files) {
+                const file = files[0];
+                this.upload = { status: file ? file.status : '', progress: file ? file.progress : 0 };
+                if (this.upload.status !== 'success') return;
+                // Uploaded: processing starts, and a class that is still live ends
+                this.recording = 'processing';
+                if (this.phase === 'live') this.endClass('Recording uploaded and class ended');
+                else this.$dispatch('toast', { title: 'Recording uploaded', variant: 'success' });
+                window.dispatchEvent(new CustomEvent('close-modal-upload-recording'));
+                this.setRecordingFile([]);
+            }
+        };
+    }
+</script>
+{% endblock %}

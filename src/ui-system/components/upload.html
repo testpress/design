@@ -11,13 +11,17 @@
   url="/upload",
   help_text="",
   dropzone_title="Drop your files here or",
-  icon="file-up"
+  icon="file-up",
+  auto_start=true
 ) %}
+{# auto_start=false: the chosen file waits (status "ready") until the page dispatches start-upload with { name }.
+   A file with status "error" shows its errorMessage; start-upload tries it again. #}
 {% set unique_id = id if id else name ~ '-' ~ (range(1000, 9999) | random) %}
 
 <div class="w-full" 
-     x-data="fileUpload({ multiple: {{ 'true' if multiple else 'false' }}, maxSize: '{{ max_size }}', acceptedFormats: '{{ accepted_formats }}'.split(',') })"
-     @set-uploaded-file.window="if ($event.detail.name === '{{ name }}') { files = $event.detail.files || []; }">
+     x-data="fileUpload({ multiple: {{ 'true' if multiple else 'false' }}, maxSize: '{{ max_size }}', acceptedFormats: '{{ accepted_formats }}'.split(','), autoStart: {{ 'true' if auto_start else 'false' }} })"
+     @set-uploaded-file.window="if ($event.detail.name === '{{ name }}') { files = $event.detail.files || []; }"
+     @start-upload.window="if ($event.detail.name === '{{ name }}' && files.length) startUpload(files[0], $event.detail.duration)">
   {% if label %}
     <label class="block mb-2 text-sm font-medium text-gray-800 dark:text-neutral-200">
       {{ label }}{% if required %} <span class="text-red-500">*</span>{% endif %}
@@ -75,6 +79,7 @@
                 <span class="truncate inline-block max-w-[180px] sm:max-w-xs align-bottom" x-text="file.name"></span>
               </p>
               <p class="text-xs text-gray-500 dark:text-neutral-400" x-text="file.size"></p>
+              <p x-show="file.status === 'error'" class="mt-0.5 text-xs text-red-600 dark:text-red-500" x-text="file.errorMessage"></p>
             </div>
           </div>
 
@@ -93,7 +98,7 @@
             </div>
 
             <!-- Action Options once Uploaded (Success/Error) -->
-            <div x-show="file.status === 'success'">
+            <div x-show="['success', 'ready', 'error'].includes(file.status)">
               <div class="inline-flex items-center gap-x-2">
                 <!-- Replace & Delete Icons -->
                 <div class="inline-flex">

@@ -76,6 +76,9 @@
         {% elif 'longer' in t.diff %}{% set lc_state = 'longer' %}
         {% else %}{% set lc_state = 'recording' %}{% endif %}
         {% set detail_url = '/live_classes/detail/?state=' ~ lc_state %}
+        {# YouTube classes have their own version of the detail page, with student counts and live chat #}
+        {% set is_youtube = class.provider == 'YouTube' %}
+        {% if is_youtube %}{% set detail_url = '/live_classes/course/manage/?state=' ~ lc_state %}{% endif %}
         <tr x-show="currentTab === 'all' || currentTab === '{{ class.status | lower }}'">
           {% call table_td() %}
             <div class="flex flex-col">
@@ -141,7 +144,7 @@
             </div>
           {% endcall %}
           {% call table_td(class="text-gray-600 dark:text-neutral-300") %}
-            <span class="text-sm text-gray-800 dark:text-neutral-200">{{ class.scheduledAt }}</span>
+            <span class="text-sm text-gray-800 dark:text-neutral-200">{{ class.scheduledAt }}{% if class.startedMinutesAgo %}<span x-data x-text="', ' + new Date(Date.now() - {{ class.startedMinutesAgo }} * 60000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })"></span>{% endif %}</span>
           {% endcall %}
           {% call table_td() %}
             <div class="flex items-center gap-x-3">
@@ -196,7 +199,7 @@
                 <span x-cloak x-show="currentTab !== 'all'">
                   {% if class.status == 'Upcoming' %}
                     Start Class
-                  {% elif class.status == 'Live' %}
+                  {% elif class.status == 'Live' and not is_youtube %}
                     Join
                   {% else %}
                     View
@@ -243,7 +246,12 @@
                 {label: 'Delete', icon: 'trash-2', variant: 'danger', x_on: "@click=\"$dispatch('open-modal-delete-class-modal', { className: '" ~ class.title | replace(\"'\", \"\\\\'\") ~ "' })\""}
               ] %}
 
-              {% set final_items = items_upcoming if class.status == 'Upcoming' else (items_live if class.status == 'Live' else items_default) %}
+              {% set items_youtube = [
+                {label: 'Edit', url: ('/live_classes/course/edit/' ~ ('live/' if class.status == 'Live' else '')) | url, icon: 'pencil'},
+                items_default[1]
+              ] %}
+
+              {% set final_items = items_youtube if is_youtube else (items_upcoming if class.status == 'Upcoming' else (items_live if class.status == 'Live' else items_default)) %}
 
               {{ dropdown(trigger=dropdown_trigger, items=final_items, placement="bottom-end", width="medium") }}
             </div>
