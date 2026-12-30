@@ -6,15 +6,82 @@ permalink: "/live_classes/course/chat/"
 view: "admin live class"
 ---
 
-{# Only the chat, for the separate window opened from the manage page #}
+{# The separate chat window opened from the manage page: students joined and the chat, nothing else.
+   Opened from there, it stays in step with that page. Opened by its own link, it shows the prototype states instead. #}
 {% extends "layouts/base.html" %}
 
 {% block body %}
-<body class="h-full bg-white dark:bg-neutral-800">
-    <div class="h-screen" x-data x-init="$nextTick(() => $dispatch('chat-phase', { phase: 'live' }))">
-        {% set popup = true %}
-        {% include "./includes/youtube_chat.html" %}
+{% from "../../ui-system/components/button.html" import button %}
+
+{% set popup = true %}
+{% set lc_groups = [
+    { name: "Chat window", states: [["live", "Live"], ["live_empty", "Live, no students yet"], ["live_no_moderation", "Live, faculty can't moderate"], ["ended", "Class ended"]] }
+] %}
+<script>
+    window.lcState = () => {
+        const ids = {{ lc_groups | dump | safe }}.flatMap(g => g.states.map(s => s[0]));
+        const s = new URLSearchParams(location.search).get('state');
+        return ids.includes(s) ? s : 'live';
+    };
+</script>
+
+<body class="h-full bg-white sm:bg-gray-100 dark:bg-neutral-800 sm:dark:bg-neutral-900">
+    {# When the window is maximised or opened in a full tab, the chat keeps its size on a gray page instead of stretching #}
+    <div class="sm:min-h-dvh sm:flex sm:items-center sm:justify-center">
+    <div class="w-full h-dvh flex flex-col bg-white sm:max-w-[420px] sm:h-[680px] sm:max-h-dvh sm:rounded-xl sm:shadow-lg sm:overflow-hidden dark:bg-neutral-800" x-data="chatWindow()" :class="alone && 'pb-14 sm:pb-0'"
+         @lc-state.window="load($event.detail)" @class-counts.window="receive($event.detail)" @class-chat.window="phase = $event.detail.phase">
+
+        <div class="shrink-0 ps-5 pe-3 py-3 flex items-center justify-between gap-3 border-b border-gray-200 dark:border-neutral-700">
+            <div class="min-w-0">
+                <h1 class="truncate text-lg font-medium text-gray-800 dark:text-neutral-200">Kinematics: live doubt session</h1>
+                {# A running total, not how many are watching right now #}
+                <p class="text-sm text-gray-500 dark:text-neutral-400" aria-live="polite">
+                    <span class="font-medium text-gray-800 dark:text-neutral-200" x-text="total ? total + ' joined' : phase === 'live' ? 'No students joined yet' : 'No students joined'"></span><span x-show="total" x-text="' · ' + joined.web + ' web, ' + joined.desktop + ' desktop, ' + joined.mobile + ' mobile'"></span>
+                </p>
+            </div>
+            <div class="shrink-0" x-show="phase === 'live'">
+                {{ button(variant="ghost", icon="refresh-cw", size="lg", extra_attrs='aria-label="Refresh students joined" :title="\'Refresh students joined. Updated \' + updatedAt" @click="refresh()" :disabled="refreshing ? true : false"') }}
+            </div>
+        </div>
+
+        <div class="grow min-h-0">
+            {% include "./includes/youtube_chat.html" %}
+        </div>
     </div>
+
+    </div>
+
+    <div x-data x-show="!window.opener" x-cloak>{% include "./includes/prototype.html" %}</div>
     {% include "./includes/youtube_chat_script.html" %}
+    <script>
+        function chatWindow() {
+            const time = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+            return {
+                alone: !window.opener, phase: 'live', joined: { web: 0, desktop: 0, mobile: 0 }, updatedAt: '', refreshing: false,
+                init() { this.load(window.opener ? 'live' : window.lcState()); },
+                load(state) {
+                    this.phase = state.split('_')[0];
+                    const empty = state === 'live_empty';
+                    this.joined = empty ? { web: 0, desktop: 0, mobile: 0 } : this.phase === 'ended' ? { web: 74, desktop: 26, mobile: 82 } : { web: 61, desktop: 22, mobile: 65 };
+                    this.updatedAt = time(new Date());
+                    this.$nextTick(() => {
+                        window.dispatchEvent(new CustomEvent('chat-phase', { detail: { phase: this.phase, empty, canModerate: state !== 'live_no_moderation' } }));
+                        classSync.send('hello', {}); // the manage page answers with its chat and counts
+                    });
+                },
+                get total() { return this.joined.web + this.joined.desktop + this.joined.mobile; },
+                receive({ joined, updatedAt }) { this.joined = joined; this.updatedAt = time(new Date(updatedAt)); },
+                refresh() {
+                    this.refreshing = true;
+                    setTimeout(() => {
+                        this.joined = { web: this.joined.web + 2, desktop: this.joined.desktop + 1, mobile: this.joined.mobile + 3 };
+                        this.updatedAt = time(new Date());
+                        this.refreshing = false;
+                        classSync.send('counts', { joined: this.joined, updatedAt: Date.now() });
+                    }, 600);
+                }
+            };
+        }
+    </script>
 </body>
 {% endblock body %}

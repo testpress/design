@@ -1,4 +1,15 @@
 <script>
+    // Prototype: keeps the manage page and the chat window in step. Each listens only to the other.
+    const classSync = {
+        popup: {{ 'true' if popup else 'false' }},
+        channel: 'BroadcastChannel' in window ? new BroadcastChannel('youtube-class-chat') : null,
+        get linked() { return this.channel && (!this.popup || window.opener); },
+        send(type, data) { if (this.linked) this.channel.postMessage({ popup: this.popup, type, data: JSON.parse(JSON.stringify(data)) }); }
+    };
+    if (classSync.channel) classSync.channel.onmessage = ({ data }) => {
+        if (classSync.linked && data.popup !== classSync.popup) window.dispatchEvent(new CustomEvent('class-' + data.type, { detail: data.data }));
+    };
+
     function youtubeChat() {
         const time = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
         const sample = [
@@ -11,15 +22,20 @@
             ['Rohan Das', 'Got it, thank you!']
         ];
         return {
-            phase: 'live', messages: [], draft: '',
-            setPhase({ phase, empty, keep }) {
+            phase: 'live', messages: [], draft: '', canModerate: true, blocked: [], blocking: '', notice: '',
+            get moderating() { return this.canModerate && this.phase === 'live'; },
+            setPhase({ phase, empty, keep, canModerate = true }) {
                 this.phase = phase;
-                if (keep) return;
+                if (phase !== 'live') window.dispatchEvent(new CustomEvent('close-modal-block-student'));
+                if (keep) return this.share();
+                this.canModerate = canModerate;
+                this.blocked = [];
                 const first = new Date();
                 if (phase === 'ended') { first.setHours(10, 22, 0, 0); } else { first.setMinutes(first.getMinutes() - 12); }
                 this.messages = empty ? [] : sample.map(([name, text, own], i) => ({
                     id: i, name, text, own: own === true, time: time(new Date(first.getTime() + i * 90000))
                 }));
+                if (!classSync.popup) this.share();
                 this.toEnd();
             },
             send() {
@@ -27,10 +43,38 @@
                 if (!text) return;
                 this.messages.push({ id: Date.now(), name: 'You', text, own: true, time: time(new Date()) });
                 this.draft = '';
+                this.share();
                 this.toEnd();
             },
+            remove(message) {
+                this.messages = this.messages.filter(m => m.id !== message.id);
+                this.notice = 'Message from ' + message.name + ' deleted';
+                this.share();
+            },
+            askBlock(name) {
+                this.blocking = name;
+                this.$dispatch('open-modal-block-student');
+            },
+            block() {
+                this.blocked.push(this.blocking);
+                this.notice = this.blocking + ' blocked from chat';
+                this.share();
+            },
+            share() { classSync.send('chat', { messages: this.messages, blocked: this.blocked, phase: this.phase }); },
+            receive({ messages, blocked, phase }) {
+                const added = messages.length > this.messages.length;
+                Object.assign(this, { messages, blocked, phase });
+                if (phase !== 'live') window.dispatchEvent(new CustomEvent('close-modal-block-student'));
+                if (added) this.toEnd();
+            },
             toEnd() { setTimeout(() => { this.$refs.list.scrollTop = this.$refs.list.scrollHeight; }, 50); }, // after the messages are drawn
-            openWindow() { window.open("{{ '/live_classes/course/chat/' | url }}", 'youtube-class-chat', 'popup,width=420,height=680'); }
+            // At the right edge of the screen the page is on, centred top to bottom, to sit beside the slides
+            openWindow() {
+                const width = 420, height = Math.min(680, screen.availHeight);
+                const left = (screen.availLeft || 0) + screen.availWidth - width;
+                const top = (screen.availTop || 0) + Math.round((screen.availHeight - height) / 2);
+                window.open("{{ '/live_classes/course/chat/' | url }}", 'youtube-class-chat', `popup,width=${width},height=${height},left=${left},top=${top}`);
+            }
         };
     }
 </script>
