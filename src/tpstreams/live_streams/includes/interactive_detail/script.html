@@ -25,6 +25,8 @@
     // Viewers per minute: quick rise, early peak, slow drop
     const series = Array.from({ length: 73 }, (_, m) => Math.round(m < 6 ? m * 6 : 34 + 8 * Math.sin(m / 9) - Math.max(0, m - 50) * 0.9 + (m % 3)));
 
+    const settings = { title: 'Doubt clearing session: Organic chemistry', start: 'Dec 12, 2026 4:00 PM', stageSize: '24', everyoneOnStage: true };
+
     return {
       state: new URLSearchParams(location.search).get('state') || 'scheduled',
       attendees: people,
@@ -32,6 +34,8 @@
       copied: '',
       fields: { email: true, phone: true },
       draft: { email: true, phone: true },
+      settings: { ...settings },
+      settingsDraft: { ...settings },
       seconds: 42 * 60 + 10,
       hover: null,
       joinLink: 'https://app.tpstreams.com/live/join/9mpasc/BKCKNXh4Q7x',
@@ -44,11 +48,22 @@
         }
         window.addEventListener('open-modal-guest-details', () => { this.draft = { ...this.fields }; });
         window.addEventListener('modal-confirmed-guest-details', () => { this.fields = { ...this.draft }; });
+        window.addEventListener('open-modal-edit-stream', () => {
+          this.settingsDraft = { ...this.settings };
+          // The date picker keeps its own value, so put the saved start back after a cancelled edit
+          window.dispatchEvent(new CustomEvent('set-date-value', { detail: { name: 'start', value: this.settings.start } }));
+        });
+        window.addEventListener('modal-confirmed-edit-stream', () => { this.settings = { ...this.settingsDraft, title: this.settingsDraft.title.trim() }; });
         window.addEventListener('modal-confirmed-stop-live', () => this.go('processing'));
       },
 
       get hasStarted() { return ['live', 'processing', 'ended'].includes(this.state); },
       get hasEnded() { return ['processing', 'ended'].includes(this.state); },
+      get canSaveSettings() { return Boolean(this.settingsDraft.title.trim() && this.settingsDraft.start && this.settingsDraft.stageSize); },
+      get scheduledText() {
+        const start = new Date(this.settings.start);
+        return start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      },
       get watchingNow() { return this.attendees.filter(p => p.here).length; },
       get peak() { return Math.max(...this.points); },
       get peakTime() { return minute(this.points.indexOf(this.peak)); },
