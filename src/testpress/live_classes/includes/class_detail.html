@@ -2,30 +2,16 @@
     {% from "../../../ui-system/components/breadcrumbs.html" import breadcrumb %}
     {% from "../../../ui-system/components/page-header.html" import page_header %}
     {% from "../../../ui-system/components/button.html" import button %}
-    {# A class has a summary to show either the old way (class.aiSummary, one session) or the new
-       way (more than one of class.sessions has its own); either way the two-column layout below
-       gives it the bigger, sticky-sidebar treatment. #}
-    {% set summarized_sessions = [] %}
-    {% if class.sessions %}
-        {% for s in class.sessions %}{% if s.aiSummary and ai_summaries[s.aiSummary] %}{% set _ = summarized_sessions.push(s) %}{% endif %}{% endfor %}
-    {% endif %}
-    {% set has_summary = (class.aiSummary and ai_summaries[class.aiSummary]) or summarized_sessions | length > 0 %}
+    {% from "../../../ui-system/components/card.html" import card %}
+    {% from "../../../ui-system/components/badge.html" import badge %}
+    {% set rejoin_involved = class.canRejoin or class.sessions %}
     {% set header_actions %}
-        {% if class.status == 'Completed' and class.timing %}
-            {% if class.canRejoin %}
-                {# No recording button alongside Rejoin: with more than one session (or about to
-                   have one), "View recording" is ambiguous about which session it plays. The
-                   Sessions card below lists each one with its own, unambiguous action. #}
-                {{ button(text="Rejoin Live Class", variant="primary", icon="rotate-cw", href="#") }}
-            {% elif not class.sessions %}
-                {% if class.recordingUrl %}
-                    {{ button(text="View recording", variant="primary", icon="play", href=class.recordingUrl) }}
-                {% else %}
-                    {{ button(text="Recording processing", variant="secondary", icon="loader", disabled=true) }}
-                {% endif %}
+        {% if class.status == 'Completed' and class.timing and not rejoin_involved %}
+            {% if class.recordingUrl %}
+                {{ button(text="View recording", variant="primary", icon="play", href=class.recordingUrl) }}
+            {% else %}
+                {{ button(text="Recording processing", variant="secondary", icon="loader", disabled=true) }}
             {% endif %}
-        {% elif class.status == 'Live' and class.sessions %}
-            {{ button(text="Join Live Class", variant="primary", icon="video", href="#") }}
         {% endif %}
     {% endset %}
     {# The action sits centred against breadcrumb + title together #}
@@ -44,25 +30,87 @@
         {% endif %}
     </div>
 
-    {% from "../../../ui-system/components/card.html" import card %}
+    {% if rejoin_involved %}
+    {% if class.status == 'Completed' and class.timing %}
+    {% from "../../../ui-system/components/stats-card.html" import stats_card %}
+    {% set ta = class.timing.actual %}
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6">
+        {{ stats_card(title="First session started" if class.sessions else "Started", value=ta.start if ta else '—', description='Scheduled ' ~ class.timing.scheduledStart, icon="circle-play", compact=true) }}
+        {{ stats_card(title="Last session ended" if class.sessions else "Ended", value=ta.end if ta else '—', description='Scheduled ' ~ class.timing.scheduledEnd, icon="circle-stop", compact=true) }}
+        {{ stats_card(title="Total teaching time" if class.sessions else "Class ran for", icon="timer", value=ta.duration if ta else '—', description='Scheduled ' ~ class.timing.scheduledDuration, compact=true) }}
+    </div>
+    {% endif %}
 
-    <div class="grid lg:grid-cols-3 gap-6 {{ 'items-start' if has_summary else 'items-stretch' }}" x-data="{ activeSession: null }">
+    <div class="grid lg:grid-cols-3 gap-6 items-start">
+        <!-- Main (bigger): the Rejoin / Join action and every session live here together -->
+        <div class="lg:col-span-2 space-y-6">
+            {% if class.status == 'Completed' and class.canRejoin %}
+            <!-- Rejoin CTA: one unmissable card instead of a small button competing with the
+                 title row, with the recording-safety reassurance a worried instructor wants. -->
+            <div class="rounded-xl bg-white border border-gray-200 p-6 dark:bg-neutral-800 dark:border-neutral-700 flex flex-col items-center justify-center gap-5 text-center">
+                <div class="max-w-sm">
+                    <p class="text-base font-semibold text-gray-800 dark:text-neutral-200">Need to continue this class?</p>
+                    <p class="text-sm text-gray-600 dark:text-neutral-400 mt-1">Start another session using the same class link. Previous session recordings will be preserved.</p>
+                </div>
+                <div class="w-full max-w-sm">
+                    {{ button(text="Rejoin Live Class", variant="primary", icon="rotate-cw", href="#", full_width=true) }}
+                </div>
+            </div>
+            {% elif class.status == 'Live' %}
+            <!-- Highlighted Status Section for Live -->
+            <div class="rounded-xl bg-white border border-gray-200 p-6 dark:bg-neutral-800 dark:border-neutral-700 flex flex-col items-center justify-center gap-5 text-center">
+                <div>
+                    <h4 class="text-lg font-medium text-gray-800 dark:text-neutral-200">This live class is currently in progress.</h4>
+                    <p class="text-sm text-gray-600 dark:text-neutral-400 mt-1 max-w-sm mx-auto">
+                        {% if class.timing and class.timing.actual %}Started at {{ class.timing.actual.start }}{% else %}Started {{ class.startedAt | default(class.scheduledAt) }}{% endif %}
+                    </p>
+                </div>
+                <div class="flex flex-wrap justify-center items-center gap-3">
+                    {{ button(text="Join Live Session", variant="primary", icon="video") }}
+                </div>
+            </div>
+            {% endif %}
+
+            {% include "./sessions_card.html" %}
+        </div>
+
+        <!-- Sidebar (smaller): plain class details and participants only -->
+        <div class="lg:col-span-1 space-y-6">
+            {% call card(padding="p-0") %}
+                <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700 flex justify-between items-center">
+                    <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Class Details</h3>
+                    {% if class.status == 'Live' %}
+                        {{ badge(text="Live", variant="danger", icon="radio") }}
+                    {% endif %}
+                </div>
+                <div class="p-5">
+                    {% include "./class_info_rows.html" %}
+                </div>
+            {% endcall %}
+            {% include "./participants_card.html" %}
+        </div>
+    </div>
+
+    {% else %}
+    {% set summarized_sessions = [] %}
+    {% set has_summary = class.aiSummary and ai_summaries[class.aiSummary] %}
+
+    <div class="grid lg:grid-cols-3 gap-6 {{ 'items-start' if has_summary else 'items-stretch' }}">
         <!-- Left Side (Bigger) -->
         <div class="lg:col-span-2 h-full flex flex-col gap-6">
             {% if class.status == 'Completed' and class.timing %}
             {% from "../../../ui-system/components/stats-card.html" import stats_card %}
             {% set ta = class.timing.actual %}
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6">
-                {{ stats_card(title="First session started" if class.sessions else "Started", value=ta.start if ta else '—', description='Scheduled ' ~ class.timing.scheduledStart, icon="circle-play", compact=true) }}
-                {{ stats_card(title="Last session ended" if class.sessions else "Ended", value=ta.end if ta else '—', description='Scheduled ' ~ class.timing.scheduledEnd, icon="circle-stop", compact=true) }}
-                {{ stats_card(title="Total class duration" if class.sessions else "Class ran for", icon="timer", value=ta.duration if ta else '—', description='Scheduled ' ~ class.timing.scheduledDuration, compact=true) }}
+                {{ stats_card(title="Started", value=ta.start if ta else '—', description='Scheduled ' ~ class.timing.scheduledStart, icon="circle-play", compact=true) }}
+                {{ stats_card(title="Ended", value=ta.end if ta else '—', description='Scheduled ' ~ class.timing.scheduledEnd, icon="circle-stop", compact=true) }}
+                {{ stats_card(title="Class ran for", icon="timer", value=ta.duration if ta else '—', description='Scheduled ' ~ class.timing.scheduledDuration, compact=true) }}
             </div>
             {% endif %}
             {% set session_card %}
             {% call card(padding="p-0", extra_classes="grow flex flex-col") %}
                 <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700 flex justify-between items-center">
                     <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Session Information</h3>
-                    {% from "../../../ui-system/components/badge.html" import badge %}
                     {% if class.status == 'Upcoming' %}
                         {{ badge(text="Upcoming", variant="warning", icon="clock") }}
                     {% elif class.status == 'Live' %}
@@ -74,7 +122,7 @@
                         {{ badge(text="Cancelled", icon="x") }}
                     {% endif %}
                 </div>
-                
+
                 <div class="p-5 space-y-6">
                     {% if class.status == 'Upcoming' %}
                         <!-- Highlighted Status Section -->
@@ -89,16 +137,15 @@
                                     {% endif %}
                                 </p>
                             </div>
-                            
+
                             <div class="flex flex-wrap justify-center items-center gap-3">
-                                {% from "../../../ui-system/components/button.html" import button %}
                                 {% from "../../../ui-system/components/modal.html" import modal %}
                                 {% from "../../../ui-system/components/textarea.html" import textarea %}
-                                
+
                                 {% set cancel_trigger %}
                                     {{ button(text="Cancel Class", variant="secondary", icon="x-circle") }}
                                 {% endset %}
-                                
+
                                 {% call modal(
                                     id="cancel-session-modal",
                                     title="Cancel Live Class",
@@ -111,7 +158,7 @@
                                         <p class="text-sm text-gray-600 dark:text-neutral-400">
                                             Are you sure you want to cancel the "<span class="font-semibold text-gray-800 dark:text-neutral-200">{{ class.title }}</span>" session? All participants will be notified.
                                         </p>
-                                        
+
                                         <div>
                                             {{ textarea(
                                                 name="cancel_reason",
@@ -123,9 +170,9 @@
                                         </div>
                                     </div>
                                 {% endcall %}
-                                
+
                                 {{ button(text="Edit Class", variant="secondary", icon="pencil", href="#") }}
-                                
+
                                 {% if class.isJoinable %}
                                     {{ button(text="Join Class", variant="primary", icon="video") }}
                                 {% endif %}
@@ -140,9 +187,8 @@
                                     {% if class.timing and class.timing.actual %}Started at {{ class.timing.actual.start }}{% else %}Started {{ class.startedAt | default(class.scheduledAt) }}{% endif %}
                                 </p>
                             </div>
-                            
+
                             <div class="flex flex-wrap justify-center items-center gap-3">
-                                {% from "../../../ui-system/components/button.html" import button %}
                                 {{ button(text="Join Live Session", variant="primary", icon="video") }}
                             </div>
                         </div>
@@ -152,7 +198,6 @@
                             <h4 class="text-base font-medium text-gray-800 dark:text-neutral-200">This live class was cancelled before it started.</h4>
                         </div>
                     {% elif class.status == 'Completed' %}
-                        {% from "../../../ui-system/components/button.html" import button %}
                         {% if not class.timing %}
                         <!-- Highlighted Status Section for Completed -->
                         <div class="rounded-xl bg-white border border-gray-200 p-6 dark:bg-neutral-800 dark:border-neutral-700 flex flex-col items-center justify-center gap-5 text-center">
@@ -168,198 +213,17 @@
                                     </p>
                                 {% endif %}
                             </div>
-                            
+
                             {% if class.recordingUrl %}
                                 <div class="flex flex-wrap justify-center items-center gap-3">
-                                    {% from "../../../ui-system/components/button.html" import button %}
                                     {{ button(text="View Recording", variant="primary", icon="play", href=class.recordingUrl) }}
                                 </div>
                             {% endif %}
                         </div>
-                                                {% endif %}
+                        {% endif %}
                     {% endif %}
 
-                    <!-- Information Rows -->
-                    <div class="space-y-4">
-                        {% if class.timing %}
-                        {% if class.status == 'Completed' %}
-                        {# Ended: scheduled times sit under each card above, so only the date is needed here #}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="calendar" class="size-4 shrink-0 mt-0.5"></i> Date
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ class.timing.date }}</dd>
-                        </div>
-                        {% else %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="calendar" class="size-4 shrink-0 mt-0.5"></i> Scheduled
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">
-                                {{ class.timing.scheduled }}
-                                <span class="text-gray-500 dark:text-neutral-500">· {{ class.timing.scheduledDuration }}</span>
-                            </dd>
-                        </div>
-                        {% endif %}
-
-                        {% if class.timing.actual and class.timing.actual.sessions %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="rotate-ccw" class="size-4 shrink-0 mt-0.5"></i> Sessions
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2 space-y-1">
-                                {% for s in class.timing.actual.sessions %}
-                                <p>{{ s.start.slice(0, -3) if s.start.slice(-2) == s.end.slice(-2) else s.start }} – {{ s.end }} <span class="text-gray-500 dark:text-neutral-500">· {{ s.duration }}</span></p>
-                                {% endfor %}
-                            </dd>
-                        </div>
-                        {% endif %}
-                        {% else %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="calendar" class="size-4 shrink-0 mt-0.5"></i> Date &amp; Time
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ class.scheduledAt }}</dd>
-                        </div>
-                        {% endif %}
-
-                        {% if not class.timing %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="timer" class="size-4 shrink-0 mt-0.5"></i> Duration
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ class.duration | default('1 hour') }}</dd>
-                        </div>
-                        {% endif %}
-
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="tag" class="size-4 shrink-0 mt-0.5"></i> Type
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">
-                                {% if class.type == 'course_based' %}
-                                    Course-based
-                                {% elif class.type == 'standalone' %}
-                                    {% if class.participant_count == 1 %}1:1{% else %}Group{% endif %}
-                                {% elif class.type == 'batch_based' %}
-                                    Batch-based
-                                {% elif class.type == 'public' %}
-                                    Public
-                                {% elif class.type == 'guest' %}
-                                    Guest
-                                {% endif %}
-                            </dd>
-                        </div>
-
-                        {% if class.type == 'course_based' %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="graduation-cap" class="size-4 shrink-0 mt-0.5"></i> Course{% if class.course_count > 1 %}s{% endif %}
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">
-                                {% if class.course_count == 1 %}
-                                    {{ class.course_name }}
-                                {% else %}
-                                    {% from "../../../ui-system/components/popover.html" import popover %}
-                                    <div class="inline-flex items-center gap-1.5">
-                                        <span>{{ class.course_count }} Courses</span>
-                                        {% set courses_trigger %}
-                                            <i data-lucide="info" class="size-4 text-gray-400 hover:text-gray-600 dark:hover:text-neutral-300 cursor-pointer transition-colors"></i>
-                                        {% endset %}
-                                        {% set courses_content %}
-                                            <div class="p-3 w-64 text-start">
-                                                <ul class="space-y-1.5">
-                                                    {% for c in class.courses %}
-                                                        <li class="text-sm text-gray-600 dark:text-neutral-400 flex items-start gap-2">
-                                                            <i data-lucide="graduation-cap" class="size-3.5 mt-0.5 shrink-0 text-gray-400"></i>
-                                                            <span class="break-words leading-tight">{{ c }}</span>
-                                                        </li>
-                                                    {% endfor %}
-                                                </ul>
-                                            </div>
-                                        {% endset %}
-                                        {{ popover(trigger=courses_trigger, content=courses_content, trigger_type="hover", placement="top", width="w-auto") }}
-                                    </div>
-                                {% endif %}
-                            </dd>
-                        </div>
-                        {% elif class.type == 'batch_based' %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="users" class="size-4 shrink-0 mt-0.5"></i> Batch{% if class.batch_count > 1 %}es{% endif %}
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">
-                                {% if class.batch_count == 1 %}
-                                    {{ class.batch_name }}
-                                {% else %}
-                                    {% from "../../../ui-system/components/popover.html" import popover %}
-                                    <div class="inline-flex items-center gap-1.5">
-                                        <span>{{ class.batch_count }} Batches</span>
-                                        {% set batches_trigger %}
-                                            <i data-lucide="info" class="size-4 text-gray-400 hover:text-gray-600 dark:hover:text-neutral-300 cursor-pointer transition-colors"></i>
-                                        {% endset %}
-                                        {% set batches_content %}
-                                            <div class="p-3 w-64 text-start">
-                                                <ul class="space-y-1.5">
-                                                    {% for b in class.batches %}
-                                                        <li class="text-sm text-gray-600 dark:text-neutral-400 flex items-start gap-2">
-                                                            <i data-lucide="users" class="size-3.5 mt-0.5 shrink-0 text-gray-400"></i>
-                                                            <span class="break-words leading-tight">{{ b }}</span>
-                                                        </li>
-                                                    {% endfor %}
-                                                </ul>
-                                            </div>
-                                        {% endset %}
-                                        {{ popover(trigger=batches_trigger, content=batches_content, trigger_type="hover", placement="top", width="w-auto") }}
-                                    </div>
-                                {% endif %}
-                            </dd>
-                        </div>
-                        {% endif %}
-
-                        {% if class.provider %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="video" class="size-4 shrink-0 mt-0.5"></i> Provider
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ class.provider }}</dd>
-                        </div>
-                        {% endif %}
-                        
-                        {% if class.status == 'Cancelled' %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="user-x" class="size-4 shrink-0 mt-0.5"></i> Cancelled By
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">
-                                <a href="#" class="font-medium text-primary-600 hover:underline dark:text-primary-500">{{ class.cancelledBy }}</a>
-                            </dd>
-                        </div>
-                        
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="calendar-x" class="size-4 shrink-0 mt-0.5"></i> Cancelled On
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ class.cancelledAt }}</dd>
-                        </div>
-                        
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="x-circle" class="size-4 shrink-0 mt-0.5"></i> Cancellation Reason
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ class.cancellationReason }}</dd>
-                        </div>
-                        {% endif %}
-
-                        {% if class.instructions or class.status != 'Completed' %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="file-text" class="size-4 shrink-0 mt-0.5"></i> Instructions
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2 whitespace-pre-line">{{ class.instructions | default('-') }}</dd>
-                        </div>
-                        {% endif %}
-                    </div>
+                    {% include "./class_info_rows.html" %}
                 </div>
             {% endcall %}
             {% endset %}
@@ -372,130 +236,10 @@
         <div class="lg:col-span-1 {{ 'flex flex-col gap-6 lg:sticky lg:top-6' if has_summary else 'h-full' }}">
             {# Ended class with an AI summary: Session Information sits here, above Participants, so the summary leads the page #}
             {% if has_summary %}{{ session_card | safe }}{% endif %}
-            {# Wrapped so Participants and Sessions keep gap-6 spacing even when has_summary is false
-               and the parent above isn't a flex column (just stretched to the left column's height). #}
-            <div class="space-y-6 {{ 'h-full flex flex-col' if not has_summary }}">
-            {% call card(padding="p-0", extra_classes="h-full flex flex-col") %}
-                <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700">
-                    <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Participants</h3>
-                </div>
-                <div class="p-5 grow space-y-6">
-                    {% from "../../../ui-system/components/popover.html" import popover %}
-                    
-                    <div class="mb-6">
-                        <h2 class="text-sm font-medium text-gray-500 dark:text-neutral-500">
-                            {% if class.type == 'course_based' %}Course enrolled students{% elif class.type == 'batch_based' %}Batch enrolled students{% elif class.type == 'public' %}Public{% else %}Participants{% endif %}
-                        </h2>
-                        <ul role="list" class="mt-3 space-y-3">
-                            {% if class.type == 'standalone' %}
-                                {% if class.participant_count == 1 %}
-                                    <li class="flex items-center justify-between">
-                                        <a href="#" class="flex items-center space-x-3 group min-w-0 pr-2">
-                                            <div class="shrink-0">
-                                                <img alt="{{ class.participant.name }}" src="{{ class.participant.avatar | default('https://static.testpress.in/static/img/default_small_image.png', true) }}" class="size-8 rounded-full">
-                                            </div>
-                                            <div class="min-w-0">
-                                                <div class="text-sm font-medium text-gray-900 group-hover:text-primary-600 group-hover:underline dark:text-neutral-200 dark:group-hover:text-primary-500 transition-colors truncate">{{ class.participant.name }}</div>
-                                                <div class="text-xs text-gray-500 dark:text-neutral-500 truncate">{{ class.participant.email | default(class.participant.name | lower | replace(' ', '.') ~ '@example.com') }}</div>
-                                            </div>
-                                        </a>
-                                    </li>
-                                {% else %}
-                                    {% for p in class.participants %}
-                                    <li class="flex items-center justify-between">
-                                        <a href="#" class="flex items-center space-x-3 group min-w-0 pr-2">
-                                            <div class="shrink-0">
-                                                <img alt="{{ p }}" src="https://static.testpress.in/static/img/default_small_image.png" class="size-8 rounded-full">
-                                            </div>
-                                            <div class="min-w-0">
-                                                <div class="text-sm font-medium text-gray-900 group-hover:text-primary-600 group-hover:underline dark:text-neutral-200 dark:group-hover:text-primary-500 transition-colors truncate">{{ p }}</div>
-                                            </div>
-                                        </a>
-                                    </li>
-                                    {% endfor %}
-                                {% endif %}
-                            {% elif class.type == 'course_based' %}
-                                {% if class.courses %}
-                                    {% for c in class.courses %}
-                                    <li class="text-sm text-gray-900 dark:text-neutral-200 flex items-center gap-2"><i data-lucide="graduation-cap" class="size-4 text-gray-400"></i>{{ c }}</li>
-                                    {% endfor %}
-                                {% else %}
-                                    <li class="text-sm text-gray-900 dark:text-neutral-200 flex items-center gap-2"><i data-lucide="graduation-cap" class="size-4 text-gray-400"></i>{{ class.course_name }}</li>
-                                {% endif %}
-                            {% elif class.type == 'batch_based' %}
-                                {% if class.batches %}
-                                    {% for b in class.batches %}
-                                    <li class="text-sm text-gray-900 dark:text-neutral-200 flex items-center gap-2"><i data-lucide="users" class="size-4 text-gray-400"></i>{{ b }}</li>
-                                    {% endfor %}
-                                {% else %}
-                                    <li class="text-sm text-gray-900 dark:text-neutral-200 flex items-center gap-2"><i data-lucide="users" class="size-4 text-gray-400"></i>{{ class.batch_name }}</li>
-                                {% endif %}
-                            {% elif class.type == 'public' %}
-                                <li class="text-sm text-gray-500 dark:text-neutral-400 flex items-center gap-2"><i data-lucide="globe" class="size-4 text-gray-400"></i>Open to all learners</li>
-                            {% endif %}
-                        </ul>
-                    </div>
-
-                    <div>
-                        <h2 class="text-sm font-medium text-gray-500 dark:text-neutral-500">Instructor</h2>
-                        <ul role="list" class="mt-3 space-y-3">
-                            <li class="flex items-center justify-between">
-                                <a href="#" class="flex items-center space-x-3 group min-w-0 pr-2">
-                                    <div class="shrink-0">
-                                        <img alt="{{ class.host.name }}" src="{{ class.host.avatar | default('https://ui-avatars.com/api/?name=' ~ class.host.name ~ '&background=F3F4F6&color=374151') }}" class="size-8 rounded-full">
-                                    </div>
-                                    <div class="min-w-0">
-                                        <div class="text-sm font-medium text-gray-900 group-hover:text-primary-600 group-hover:underline dark:text-neutral-200 dark:group-hover:text-primary-500 transition-colors truncate">{{ class.host.name }}</div>
-                                        <div class="text-xs text-gray-500 dark:text-neutral-500 truncate">{{ class.host.email | default(class.host.name | lower | replace(' ', '.') ~ '@example.com') }}</div>
-                                    </div>
-                                </a>
-                                {% if class.status == 'Completed' %}
-                                    {% set ta = class.timing.actual if class.timing else null %}
-                                    {% set inst_att = class.attendance.instructor | default({ status: 'Present', joined: ta.start if ta else '—', left: ta.end if ta else '—' }) %}
-                                    {% set inst_trigger %}
-                                        <div class="cursor-pointer ml-2 flex items-center gap-x-1.5 shrink-0 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-700 px-2.5 py-1 rounded-full shadow-sm hover:bg-gray-50 dark:hover:bg-neutral-800 transition-colors">
-                                            {% if inst_att.status == 'Present' %}
-                                                <svg class="size-4 text-green-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
-                                                </svg>
-                                                <span class="text-xs font-semibold text-green-600 dark:text-green-500">Present</span>
-                                            {% else %}
-                                                <svg class="size-4 text-red-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="m9.75 9.75 4.5 4.5m0-4.5-4.5 4.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"></path>
-                                                </svg>
-                                                <span class="text-xs font-semibold text-red-600 dark:text-red-500">Absent</span>
-                                            {% endif %}
-                                        </div>
-                                    {% endset %}
-                                    {% set inst_content %}
-                                        <div class="p-4 w-48 text-start">
-                                            {% if inst_att.status == 'Present' %}
-                                                <div class="space-y-2">
-                                                    <div class="flex justify-between text-xs">
-                                                        <span class="text-gray-500 dark:text-neutral-400">Joined</span>
-                                                        <span class="font-medium text-gray-900 dark:text-neutral-200">{{ inst_att.joined }}</span>
-                                                    </div>
-                                                    <div class="flex justify-between text-xs">
-                                                        <span class="text-gray-500 dark:text-neutral-400">Left</span>
-                                                        <span class="font-medium text-gray-900 dark:text-neutral-200">{{ inst_att.left }}</span>
-                                                    </div>
-                                                </div>
-                                            {% else %}
-                                                <div class="text-xs text-gray-500 dark:text-neutral-400">Never joined this class.</div>
-                                            {% endif %}
-                                        </div>
-                                    {% endset %}
-                                    {{ popover(trigger=inst_trigger, content=inst_content, trigger_type="hover", placement="top", width="w-auto") }}
-                                {% endif %}
-                            </li>
-                        </ul>
-                    </div>
-                </div>
-            {% endcall %}
-            {% include "./sessions_card.html" %}
+            <div class="{{ 'h-full flex flex-col' if not has_summary }}">
+            {% include "./participants_card.html" %}
             </div>
         </div>
     </div>
-
-
+    {% endif %}
 </div>

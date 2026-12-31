@@ -1,10 +1,10 @@
 {# Student class detail body. Needs: session, show_summary (false shows the page as it is without an AI summary). #}
-{% set summarized_sessions = [] %}
-{% if session.sessions %}
-    {% for s in session.sessions %}{% if s.aiSummary and ai_summaries[s.aiSummary] %}{% set _ = summarized_sessions.push(s) %}{% endif %}{% endfor %}
-{% endif %}
-{% set has_summary = show_summary and ((session.aiSummary and ai_summaries[session.aiSummary]) or summarized_sessions | length > 0) %}
-<div class="{{ 'max-w-7xl' if has_summary else 'max-w-4xl' }} mx-auto space-y-0 sm:space-y-5" x-data="{ activeSession: null }">
+{% set class = session %}
+{% from "src/ui-system/components/card.html" import card %}
+{% from "src/ui-system/components/badge.html" import badge %}
+{% from "src/ui-system/components/button.html" import button %}
+{% set rejoin_involved = session.sessions %}
+<div class="{{ 'max-w-7xl' if rejoin_involved else 'max-w-4xl' }} mx-auto space-y-0 sm:space-y-5">
     <div class="space-y-2 p-2 sm:p-0">
         {% from "src/ui-system/components/breadcrumbs.html" import breadcrumb %}
 
@@ -22,9 +22,46 @@
         ) }}
     </div>
 
-    {% set class = session %}
+    {% if rejoin_involved %}
+    <div class="grid lg:grid-cols-3 gap-3 sm:gap-5 lg:gap-6 items-start">
+        <!-- Main (bigger): Join-live (while live) and every session live here together -->
+        <div class="lg:col-span-2 space-y-6">
+            {% if session.status == 'Live' %}
+            <div class="rounded-xl bg-white border border-gray-200 p-6 dark:bg-neutral-800 dark:border-neutral-700 flex flex-col items-center justify-center gap-5 text-center">
+                <div>
+                    <h4 class="text-lg font-medium text-gray-800 dark:text-neutral-200">This live class is currently in progress.</h4>
+                    <p class="text-sm text-gray-600 dark:text-neutral-400 mt-1 max-w-sm mx-auto">
+                        Join now to attend the live class.
+                    </p>
+                </div>
+                <div class="flex flex-wrap justify-center items-center gap-3">
+                    {{ button(text="Join Live Session", variant="primary", icon="video") }}
+                </div>
+            </div>
+            {% endif %}
+            {% include "src/testpress/live_classes/includes/sessions_card.html" %}
+        </div>
 
-    {% from "src/ui-system/components/card.html" import card %}
+        <!-- Sidebar (smaller): plain session details only -->
+        <div class="lg:col-span-1 space-y-6">
+            {% call card(padding="p-0", extra_classes="flex flex-col rounded-none sm:rounded-xl border-x-0 sm:border-x") %}
+                <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700 flex justify-between items-center">
+                    <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Session Information</h3>
+                    {% if session.status == 'Live' %}
+                        {{ badge(text="Live", variant="danger", icon="radio") }}
+                    {% elif session.status == 'Completed' %}
+                        {{ badge(text="Ended", variant="success", icon="check") }}
+                    {% endif %}
+                </div>
+                <div class="p-5">
+                    {% include "./session_info_rows.html" %}
+                </div>
+            {% endcall %}
+        </div>
+    </div>
+
+    {% else %}
+    {% set has_summary = show_summary and (session.aiSummary and ai_summaries[session.aiSummary]) %}
 
     {# Ended class with an AI summary: summary leads on the left, Session Information (with View Recording) stays in view on the right.
        On mobile Session Information comes first, so View Recording isn't buried under the summary. #}
@@ -32,7 +69,6 @@
     {% call card(padding="p-0", extra_classes="flex flex-col rounded-none sm:rounded-xl border-x-0 sm:border-x") %}
                 <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700 flex justify-between items-center">
                     <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Session Information</h3>
-                    {% from "src/ui-system/components/badge.html" import badge %}
                     {% if session.status == 'Upcoming' %}
                         {{ badge(text="Upcoming", variant="warning", icon="clock") }}
                     {% elif session.status == 'Live' %}
@@ -42,7 +78,7 @@
                         {{ badge(text="Cancelled", icon="x") }}
                     {% endif %}
                 </div>
-                
+
                 <div class="p-5 space-y-6">
                     {% if session.status == 'Upcoming' %}
                         <!-- Highlighted Status Section -->
@@ -57,9 +93,8 @@
                                     {% endif %}
                                 </p>
                             </div>
-                            
+
                             <div class="flex flex-wrap justify-center items-center gap-3">
-                                {% from "src/ui-system/components/button.html" import button %}
                                 {% if session.isJoinable %}
                                     {{ button(text="Join Session", variant="primary", icon="video") }}
                                 {% else %}
@@ -76,9 +111,8 @@
                                     Join now to attend the live class.
                                 </p>
                             </div>
-                            
+
                             <div class="flex flex-wrap justify-center items-center gap-3">
-                                {% from "src/ui-system/components/button.html" import button %}
                                 {{ button(text="Join Live Session", variant="primary", icon="video") }}
                             </div>
                         </div>
@@ -96,84 +130,27 @@
                                 </span>
                                 <h4 class="text-lg font-medium text-gray-800 dark:text-neutral-200">This session has ended.</h4>
                                 <p class="text-sm text-gray-600 dark:text-neutral-400 mt-1 max-w-sm mx-auto">
-                                    {% if session.sessions %}
-                                        See each session's recording below.
-                                    {% else %}
-                                        Recording is now available.
-                                    {% endif %}
+                                    Recording is now available.
                                 </p>
                             </div>
 
-                            {% if not session.sessions %}
-                            {# A rejoined class has more than one recording, so "View Recording" here would be
-                               ambiguous about which one; the Sessions card above already links each by name. #}
                             <div class="flex flex-wrap justify-center items-center gap-3">
-                                {% from "src/ui-system/components/button.html" import button %}
                                 {{ button(text="View Recording", variant="primary", icon="play", href="/testpress/live_class/recording/") }}
                             </div>
-                            {% endif %}
                         </div>
                     {% endif %}
 
-                    <!-- Information Rows -->
-                    <div class="space-y-4">
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4 items-center">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="user" class="size-4 shrink-0 mt-0.5"></i> Instructor
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">
-                                <div class="flex items-center gap-3">
-                                    <img alt="{{ session.instructor.name }}" src="{{ session.instructor.avatar | default('https://ui-avatars.com/api/?name=' ~ session.instructor.name ~ '&background=F3F4F6&color=374151') }}" class="size-6 rounded-full object-cover">
-                                    <span class="font-medium">{{ session.instructor.name }}</span>
-                                </div>
-                            </dd>
-                        </div>
-                        
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="calendar" class="size-4 shrink-0 mt-0.5"></i> Date &amp; Time
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ session.scheduled_time }}</dd>
-                        </div>
-                        
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="timer" class="size-4 shrink-0 mt-0.5"></i> Duration
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ session.duration }}</dd>
-                        </div>
-
-                        {% if session.provider %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="video" class="size-4 shrink-0 mt-0.5"></i> Provider
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2">{{ session.provider }}</dd>
-                        </div>
-                        {% endif %}
-
-                        {# Instructions are for joining, so ended classes don't show them #}
-                        {% if session.status != 'Completed' %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4">
-                            <dt class="text-sm font-medium text-gray-500 dark:text-neutral-500 flex items-start gap-2">
-                                <i data-lucide="file-text" class="size-4 shrink-0 mt-0.5"></i> Instructions
-                            </dt>
-                            <dd class="text-sm text-gray-900 dark:text-neutral-200 sm:col-span-2 whitespace-pre-line">{{ session.instructions | default('Please join the session 5 minutes early to test your audio and video settings.') }}</dd>
-                        </div>
-                        {% endif %}
-                    </div>
+                    {% include "./session_info_rows.html" %}
                 </div>
             {% endcall %}
-            {% include "src/testpress/live_classes/includes/sessions_card.html" %}
     {% if has_summary %}</div>{% endif %}
 
-    {# AI Summary: same card as the admin class page (plain, or a Session 1 / Session N tab
-       switcher once more than one session has its own); hidden when the class has no summary #}
     {% if has_summary %}
         <div class="lg:col-span-2 lg:order-1 [&_[data-ai-summary]>div]:rounded-none sm:[&_[data-ai-summary]>div]:rounded-xl [&_[data-ai-summary]>div]:border-x-0 sm:[&_[data-ai-summary]>div]:border-x">
             {% include "src/testpress/live_classes/includes/session_summary.html" %}
         </div>
     </div>
+    {% endif %}
     {% endif %}
 
 </div>

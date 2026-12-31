@@ -1,20 +1,32 @@
-{# Sessions card: every session a class has ever had, shown only once it has been rejoined
-   (class.sessions has more than one entry — a class that was never rejoined keeps looking
-   exactly as it does today). Reused on the student class detail page via an absolute include.
-   Needs: class, with class.sessions = [{ number, status: 'live'|'waiting'|'ended', actualStart,
-   actualEnd, duration, recordingUrl, aiSummary }]. #}
-{% if class.sessions and class.sessions | length > 1 %}
+{% set parts = [] %}
+{% if class.sessions %}
+  {% for s in class.sessions %}{% set _ = parts.push(s) %}{% endfor %}
+{% elif class.canRejoin %}
+  {% set ta = class.timing.actual if class.timing else none %}
+  {% set _ = parts.push({
+    number: 1,
+    status: 'ended',
+    actualStart: ta.start if ta else none,
+    actualEnd: ta.end if ta else none,
+    duration: ta.duration if ta else none,
+    recordingUrl: class.recordingUrl,
+    aiSummary: class.aiSummary
+  }) %}
+{% endif %}
+{% if parts | length > 0 %}
 {% from "../../../ui-system/components/card.html" import card %}
 {% from "../../../ui-system/components/badge.html" import badge %}
 {% from "../../../ui-system/components/button.html" import button %}
+{% from "../../../ui-system/components/modal.html" import modal %}
+{% from "../../../ui-system/components/tooltip.html" import tooltip %}
 {% call card(padding="p-0") %}
   <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700">
     <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Sessions</h3>
-    <p class="text-sm text-gray-500 dark:text-neutral-400 mt-0.5">This class was rejoined. Every session is listed below.</p>
+    <p class="text-sm text-gray-500 dark:text-neutral-400 mt-0.5">View recordings and AI summaries for each session.</p>
   </div>
   <ul class="divide-y divide-gray-200 dark:divide-neutral-700">
-    {% for s in class.sessions %}
-    <li class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition-colors" :class="activeSession === 'session-{{ s.number }}' ? 'bg-primary-50/60 dark:bg-primary-500/10' : ''">
+    {% for s in parts %}
+    <li class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
       <div class="min-w-0">
         <div class="flex items-center gap-2 flex-wrap">
           <p class="text-sm font-medium text-gray-800 dark:text-neutral-200">Session {{ s.number }}</p>
@@ -22,8 +34,6 @@
             {{ badge(text="Live", variant="danger", icon="radio", size="xs") }}
           {% elif s.status == 'waiting' %}
             {{ badge(text="Waiting", variant="warning", icon="clock", size="xs") }}
-          {% elif s.status == 'ended' %}
-            {{ badge(text="Ended", variant="success", icon="check", size="xs") }}
           {% endif %}
         </div>
         {% if s.actualStart %}
@@ -35,20 +45,42 @@
           {% endif %}
         </p>
         {% endif %}
-        {% if s.aiSummary %}
-        <p class="text-xs text-primary-600 dark:text-primary-500 mt-1 flex items-center gap-1">
-          <i data-lucide="sparkles" class="size-3 shrink-0"></i> AI summary available
-        </p>
-        {% endif %}
       </div>
-      <div class="shrink-0">
+      <div class="shrink-0 flex items-center gap-2">
+        {% if s.aiSummary and ai_summaries[s.aiSummary] %}
+          {% set summary = ai_summaries[s.aiSummary] %}
+          {% set summary_key = class.id ~ '-session-' ~ s.number %}
+          {% set summary_plain = true %}
+          {% set summary_icon_button %}
+            {{ button(text="", variant="secondary", icon="sparkles", size="sm", extra_attrs='aria-label="View AI Summary"') }}
+          {% endset %}
+          {% set summary_trigger %}
+            {{ tooltip(trigger=summary_icon_button, content="View AI Summary", placement="top") }}
+          {% endset %}
+          {% call modal(
+            id="session-summary-" ~ summary_key,
+            title="Session " ~ s.number ~ " Summary",
+            trigger=summary_trigger,
+            confirm_text="",
+            cancel_text="",
+            size="lg"
+          ) %}
+            {% include "./ai_summary.html" %}
+          {% endcall %}
+        {% endif %}
         {% if s.status == 'live' or s.status == 'waiting' %}
           {{ button(text="Join", variant="primary", icon="video", size="sm", href="#") }}
         {% elif s.status == 'ended' %}
           {% if s.recordingUrl %}
-            {{ button(text="View Recording", variant="primary", icon="play", size="sm", href=s.recordingUrl) }}
+            {% set recording_icon_button %}
+              {{ button(text="", variant="outline", icon="play", size="sm", href=s.recordingUrl, extra_attrs='aria-label="View Recording"') }}
+            {% endset %}
+            {{ tooltip(trigger=recording_icon_button, content="View Recording", placement="top") }}
           {% else %}
-            {{ button(text="Recording processing", variant="secondary", icon="loader", size="sm", disabled=true) }}
+            {% set processing_icon_button %}
+              {{ button(text="", variant="secondary", icon="loader", size="sm", disabled=true, extra_attrs='aria-label="Recording processing"') }}
+            {% endset %}
+            {{ tooltip(trigger=processing_icon_button, content="Recording processing", placement="top") }}
           {% endif %}
         {% endif %}
       </div>
