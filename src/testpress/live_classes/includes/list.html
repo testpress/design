@@ -65,7 +65,9 @@
       {% for class in live_classes %}
         {# Prototype: every class opens the one detail URL, in the state that matches it #}
         {% set t = class.timing.actual if class.timing else null %}
-        {% if class.status == 'Upcoming' %}{% set lc_state = 'upcoming' %}
+        {% if class.sessions %}{% set lc_state = 'rejoined_live' if class.status == 'Live' else 'rejoined_ended' %}
+        {% elif class.canRejoin %}{% set lc_state = 'rejoin_available' %}
+        {% elif class.status == 'Upcoming' %}{% set lc_state = 'upcoming' %}
         {% elif class.status == 'Cancelled' %}{% set lc_state = 'cancelled' %}
         {% elif class.status == 'Live' %}{% set lc_state = 'live' %}
         {% elif class.aiSummary %}{% set lc_state = 'summary_one' if class.aiSummary == 'one_to_one' else 'summary_group' %}
@@ -251,7 +253,15 @@
                 items_default[1]
               ] %}
 
-              {% set final_items = items_youtube if is_youtube else (items_upcoming if class.status == 'Upcoming' else (items_live if class.status == 'Live' else items_default)) %}
+              {% set items_completed = [] %}
+              {% if class.canRejoin %}
+                {% set _ = items_completed.push({label: 'Rejoin Live Class', url: detail_url | url, icon: 'rotate-cw'}) %}
+                {% set _ = items_completed.push({divider: true}) %}
+              {% endif %}
+              {% set _ = items_completed.push({label: 'Edit', url: '#', icon: 'pencil'}) %}
+              {% set _ = items_completed.push({label: 'Delete', icon: 'trash-2', variant: 'danger', x_on: "@click=\"$dispatch('open-modal-delete-class-modal', { className: '" ~ class.title | replace(\"'\", \"\\\\'\") ~ "' })\""}) %}
+
+              {% set final_items = items_youtube if is_youtube else (items_upcoming if class.status == 'Upcoming' else (items_live if class.status == 'Live' else (items_completed if class.status == 'Completed' else items_default))) %}
 
               {{ dropdown(trigger=dropdown_trigger, items=final_items, placement="bottom-end", width="medium") }}
             </div>

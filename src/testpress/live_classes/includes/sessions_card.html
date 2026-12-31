@@ -1,0 +1,91 @@
+{% set parts = [] %}
+{% if class.sessions %}
+  {% for s in class.sessions %}{% set _ = parts.push(s) %}{% endfor %}
+{% elif class.canRejoin %}
+  {% set ta = class.timing.actual if class.timing else none %}
+  {% set _ = parts.push({
+    number: 1,
+    status: 'ended',
+    actualStart: ta.start if ta else none,
+    actualEnd: ta.end if ta else none,
+    duration: ta.duration if ta else none,
+    recordingUrl: class.recordingUrl,
+    aiSummary: class.aiSummary
+  }) %}
+{% endif %}
+{% if parts | length > 0 %}
+{% from "../../../ui-system/components/card.html" import card %}
+{% from "../../../ui-system/components/badge.html" import badge %}
+{% from "../../../ui-system/components/button.html" import button %}
+{% from "../../../ui-system/components/modal.html" import modal %}
+{% from "../../../ui-system/components/tooltip.html" import tooltip %}
+{% call card(padding="p-0") %}
+  <div class="px-5 py-4 border-b border-gray-200 dark:border-neutral-700">
+    <h3 class="text-lg font-medium text-gray-800 dark:text-neutral-200">Sessions</h3>
+    <p class="text-sm text-gray-500 dark:text-neutral-400 mt-0.5">View recordings and AI summaries for each session.</p>
+  </div>
+  <ul class="divide-y divide-gray-200 dark:divide-neutral-700">
+    {% for s in parts %}
+    <li class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <p class="text-sm font-medium text-gray-800 dark:text-neutral-200">Session {{ s.number }}</p>
+          {% if s.status == 'live' %}
+            {{ badge(text="Live", variant="danger", icon="radio", size="xs") }}
+          {% elif s.status == 'waiting' %}
+            {{ badge(text="Waiting", variant="warning", icon="clock", size="xs") }}
+          {% endif %}
+        </div>
+        {% if s.actualStart %}
+        <p class="text-xs text-gray-500 dark:text-neutral-400 mt-0.5">
+          {% if s.status == 'live' %}
+            Started {{ s.actualStart }}
+          {% else %}
+            {{ s.actualStart }}{% if s.actualEnd %} – {{ s.actualEnd }}{% endif %}{% if s.duration %} <span class="text-gray-400 dark:text-neutral-500">· {{ s.duration }}</span>{% endif %}
+          {% endif %}
+        </p>
+        {% endif %}
+      </div>
+      <div class="shrink-0 flex items-center gap-2">
+        {% if s.aiSummary and ai_summaries[s.aiSummary] %}
+          {% set summary = ai_summaries[s.aiSummary] %}
+          {% set summary_key = class.id ~ '-session-' ~ s.number %}
+          {% set summary_plain = true %}
+          {% set summary_icon_button %}
+            {{ button(text="", variant="secondary", icon="sparkles", size="sm", extra_attrs='aria-label="View AI Summary"') }}
+          {% endset %}
+          {% set summary_trigger %}
+            {{ tooltip(trigger=summary_icon_button, content="View AI Summary", placement="top") }}
+          {% endset %}
+          {% call modal(
+            id="session-summary-" ~ summary_key,
+            title="Session " ~ s.number ~ " Summary",
+            trigger=summary_trigger,
+            confirm_text="",
+            cancel_text="",
+            size="lg"
+          ) %}
+            {% include "./ai_summary.html" %}
+          {% endcall %}
+        {% endif %}
+        {% if s.status == 'live' or s.status == 'waiting' %}
+          {{ button(text="Join", variant="primary", icon="video", size="sm", href="#") }}
+        {% elif s.status == 'ended' %}
+          {% if s.recordingUrl %}
+            {% set recording_icon_button %}
+              {{ button(text="", variant="outline", icon="play", size="sm", href=s.recordingUrl, extra_attrs='aria-label="View Recording"') }}
+            {% endset %}
+            {{ tooltip(trigger=recording_icon_button, content="View Recording", placement="top") }}
+          {% else %}
+            {% set processing_icon_button %}
+              {{ button(text="", variant="secondary", icon="loader", size="sm", disabled=true, extra_attrs='aria-label="Recording processing"') }}
+            {% endset %}
+            {{ tooltip(trigger=processing_icon_button, content="Recording processing", placement="top") }}
+          {% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+{% endcall %}
+{% endif %}
